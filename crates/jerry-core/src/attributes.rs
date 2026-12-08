@@ -25,6 +25,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::core::PCWSTR;
 
 use crate::error::{ErrorCode, JerryError};
+use crate::file_id::{FileId, file_id};
 use crate::listing::list_error;
 
 /// An item as its folder records it.
@@ -106,32 +107,53 @@ fn with(attributes: u32, bit: u32, on: bool) -> u32 {
     }
 }
 
-/// An item whose attributes [`set_attributes`] changed: what it had and has now.
+/// An item whose attributes [`set_attributes`] changed: what it had and has now, and what Undo
+/// (#56) needs to know it is still the same item, unchanged (data safety rule 4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttributesChanged {
     /// The item, as a long path.
     pub path: PathBuf,
+    /// The item's own identity (a link's, not what it leads to). `None` if the file system gave
+    /// none: Undo then can't tell it is still the same item, and leaves it.
+    pub file_id: Option<FileId>,
+    /// In bytes, as [`details`] read it before the change; 0 for a folder.
+    pub size: u64,
+    /// FILETIME, as [`details`] read it before the change. Setting attributes keeps the modified
+    /// time, so an item whose time differs later was written to since.
+    pub modified: u64,
     pub before: u32,
     pub after: u32,
 }
 
 /// Turns Read-only and Hidden on or off for the item at `path` (a long path), as `change` says,
-/// and nothing else: not what a folder holds, not its other attributes. Returns what changed, or
-/// `None` when the item already was as asked. Fails with why the item couldn't be read or changed
-/// (`NotFound`, `AccessDenied`, `InUse`, `DeviceGone`).
+/// and nothing else: not what a folder holds, not its other attributes. Returns what changed, with
+/// the item's identity, size and modified time from before the change, or `None` when the item
+/// already was as asked. Fails with why the item couldn't be read or changed (`NotFound`,
+/// `AccessDenied`, `InUse`, `DeviceGone`).
 pub fn set_attributes(
     path: &Path,
     change: AttributeChange,
 ) -> Result<Option<AttributesChanged>, JerryError> {
-    let before = details(path)?.attributes;
+    let item = details(path)?;
+    let before = item.attributes;
     let after = change.apply(before);
     if after == before {
         return Ok(None);
     }
+    let file_id = match file_id(path, false) {
+        Ok(id) => Some(id),
+        Err(error) => {
+            tracing::warn!(code = ?error.code, "no file ID; Undo will leave this change");
+            None
+        }
+    };
     write_attributes(path, after)?;
     tracing::info!(before, after, "attributes changed");
     Ok(Some(AttributesChanged {
         path: path.to_owned(),
+        file_id,
+        size: item.size,
+        modified: item.modified,
         before,
         after,
     }))
