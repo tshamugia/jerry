@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { Folder, Selection } from "../../stores/folder";
+import { type Layout, rowsCrossed } from "../file-list/layout";
 import { selectionOf } from "./commands";
 import {
   clear,
@@ -18,7 +19,6 @@ import {
   marquee,
   marqueeMode,
   NO_MODIFIERS,
-  rowsCrossed,
 } from "./model";
 import { pastDragThreshold } from "./threshold";
 
@@ -51,19 +51,23 @@ interface Press {
   /** The selection the marquee started from, and how it changes it. */
   initial: Selection;
   mode: MarqueeMode;
-  /** The rows the marquee crosses, as `[first, last]` indexes. */
-  crossed: [number, number];
+  /** The rows the marquee crosses: `rowsCrossed`'s spans written out, to compare. */
+  crossed: string;
 }
 
 interface Options {
   folder: Folder;
   /** The rows the list shows. */
   rows: Uint32Array;
-  rowHeight: number;
-  /** The list's scroll element (the grid) and the element the rows are positioned in. */
+  /** Where the view puts them. */
+  layout: Layout;
+  /** The list's scroll element and the element the rows are positioned in. */
   scroller: RefObject<HTMLElement | null>;
   body: RefObject<HTMLElement | null>;
-  /** From the scroll element's top to the first row's: the column header and the gap under it. */
+  /**
+   * From the scroll element's start to the first row's, along the axis it scrolls: in Details the
+   * column header and the gap under it, in Grid and List the padding.
+   */
   margin: number;
   /**
    * A press on a row's icon or name moved past Windows' drag threshold with the button still down:
@@ -73,21 +77,22 @@ interface Options {
 }
 
 /**
- * Mouse selection as in Explorer's Details view:
+ * Mouse selection as in Explorer, in every view:
  * - A press on a row's icon or name selects it at once (Ctrl toggles, Shift selects the range);
  *   on a row already selected the click lands on release, so a drag can take the selection.
  *   Dragged past Windows' drag threshold, with the left or the right button, it drags the
  *   selected files out (`onDragOut`).
- * - A press anywhere else, in a row's other columns or below the rows, can become a marquee: it
- *   selects the rows it crosses (Ctrl toggles them, Shift adds them) and scrolls the list when
- *   it is dragged past the top or bottom. Released without a drag, it clicks the row, or on empty
- *   space clears the selection.
+ * - A press anywhere else, in a row's other columns, between Grid's cells or past the rows, can
+ *   become a marquee: it selects the rows it crosses (Ctrl toggles them, Shift adds them) and
+ *   scrolls the list when it is dragged past the edges the list scrolls by (top and bottom; in
+ *   List left and right). Released without a drag, it clicks the row, or on empty space clears
+ *   the selection.
  * - A right press on a row not selected selects it alone.
  */
 export function usePointerSelection({
   folder,
   rows,
-  rowHeight,
+  layout,
   scroller,
   body,
   margin,
@@ -98,9 +103,9 @@ export function usePointerSelection({
   const pointer = useRef({ x: 0, y: 0 });
   /** A drag just ended: the click that follows isn't one. */
   const dragged = useRef(false);
-  const latest = useRef({ rows, rowHeight, margin });
+  const latest = useRef({ rows, layout, margin });
   useEffect(() => {
-    latest.current = { rows, rowHeight, margin };
+    latest.current = { rows, layout, margin };
   });
 
   /** Follows the pointer: the rows crossed and the drawn rectangle. */
@@ -111,17 +116,25 @@ export function usePointerSelection({
     if (!p?.dragging || !view || !area) {
       return;
     }
-    const { rows, rowHeight, margin } = latest.current;
+    const { rows, layout, margin } = latest.current;
     const x = pointer.current.x - area.left;
     const y = pointer.current.y - area.top;
-    const crossed = rowsCrossed(p.y, y, rowHeight, rows.length);
-    if (crossed[0] !== p.crossed[0] || crossed[1] !== p.crossed[1]) {
-      p.crossed = crossed;
-      folder.setSelection(marquee(p.initial, rows, crossed[0], crossed[1], p.mode));
+    const crossed = rowsCrossed(layout, rows.length, {
+      left: Math.min(p.x, x),
+      top: Math.min(p.y, y),
+      width: Math.abs(x - p.x),
+      height: Math.abs(y - p.y),
+    });
+    const key = crossed.join(";");
+    if (key !== p.crossed) {
+      p.crossed = key;
+      folder.setSelection(marquee(p.initial, rows, crossed, p.mode));
     }
     // Drawn inside the scrolled content only, so it never makes the list longer or wider.
-    const bottom = Math.max(rows.length * rowHeight, view.clientHeight - margin);
-    const right = body.current?.offsetWidth ?? 0;
+    const width = body.current?.offsetWidth ?? 0;
+    const height = body.current?.offsetHeight ?? 0;
+    const right = layout.horizontal ? Math.max(width, view.clientWidth - margin) : width;
+    const bottom = layout.horizontal ? height : Math.max(height, view.clientHeight - margin);
     const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
     const left = clamp(Math.min(p.x, x), right);
     const top = clamp(Math.min(p.y, y), bottom);
@@ -134,7 +147,7 @@ export function usePointerSelection({
   }, [folder, scroller, body]);
 
   // While a marquee is dragged, the list scrolls when the pointer is past the top or bottom of
-  // the rows in view, faster the further past.
+  // the rows in view (in List the left or right), faster the further past.
   const dragging = rect !== undefined;
   useEffect(() => {
     if (!dragging) {
@@ -144,14 +157,16 @@ export function usePointerSelection({
       const view = scroller.current;
       if (view) {
         const box = view.getBoundingClientRect();
-        const top = box.top + latest.current.margin;
-        const bottom = box.top + view.clientHeight;
-        const y = pointer.current.y;
-        const past = y < top ? y - top : y > bottom ? y - bottom : 0;
+        const { layout, margin } = latest.current;
+        const side = layout.horizontal ? "scrollLeft" : "scrollTop";
+        const [start, end, at] = layout.horizontal
+          ? [box.left + margin, box.left + view.clientWidth, pointer.current.x]
+          : [box.top + margin, box.top + view.clientHeight, pointer.current.y];
+        const past = at < start ? at - start : at > end ? at - end : 0;
         const step = Math.min(Math.ceil(Math.abs(past) * SCROLL_RATE), SCROLL_MAX_PX);
-        const before = view.scrollTop;
-        view.scrollTop += Math.sign(past) * step;
-        if (view.scrollTop !== before) {
+        const before = view[side];
+        view[side] += Math.sign(past) * step;
+        if (view[side] !== before) {
           update();
         }
       }
@@ -168,7 +183,7 @@ export function usePointerSelection({
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     const target = event.target as Element;
     const area = body.current;
-    // The scroll bars are the grid itself; the column header has its own clicks.
+    // The scroll bars are the list itself; the column header has its own clicks.
     if (target === event.currentTarget || !area || isHeader(target)) {
       return;
     }
@@ -298,7 +313,7 @@ function pressAt(
     modifiers,
     dragging: false,
     mode: marqueeMode(modifiers),
-    crossed: [0, -1],
+    crossed: "",
   };
 }
 

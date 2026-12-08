@@ -3,6 +3,7 @@
 import type { SortColumn } from "../ipc";
 import { clipboardStrings } from "./clipboard";
 import { deleteStrings } from "./delete";
+import { propertiesStrings } from "./properties";
 import { renameStrings } from "./rename";
 import { searchStrings } from "./search";
 import { sessionStrings } from "./session";
@@ -98,7 +99,7 @@ export const strings = {
     open: "Open all",
     cancel: "Cancel",
   },
-  /** A pane's file list (Details view). */
+  /** A pane's file list, in every view. */
   fileList: {
     files: (pane: string) => `${pane} files`,
     columns: sortColumns,
@@ -214,6 +215,8 @@ export const strings = {
     recycle: "Move to Recycle Bin",
     deletePermanently: "Delete permanently",
     properties: "Properties",
+    calculateSize: "Calculate size",
+    stopCalculateSize: "Stop calculating size",
     copyPath: "Copy path",
     copyName: "Copy name",
     openInTerminal: "Open in Terminal",
@@ -260,6 +263,8 @@ export const strings = {
   },
   /** Deleting (Del, Shift+Del). */
   deleting: deleteStrings,
+  /** Properties (Alt+Enter) and Calculate size. */
+  properties: propertiesStrings,
   /** New folder (Ctrl+Shift+N) and inline rename (F2). */
   rename: renameStrings,
   /** Session restore and its toasts. */
@@ -312,6 +317,9 @@ export const strings = {
     toggleFolderViews: "Toggle folder views",
     /** "Keep Jerry running in the background" (#43) until the Settings window (#82). */
     toggleKeepRunning: "Toggle keep running",
+    /** The default view (#68) until the Settings window (#82). */
+    nextDefaultView: "Next default view",
+    defaultView: (view: string) => `New tabs and folders without their own view open in ${view}.`,
     sessionSettings: (
       startFolder: string | undefined,
       folderViews: boolean,

@@ -182,7 +182,7 @@ export function MenuRadioGroup({
   children,
 }: {
   value: string;
-  /** None: the choice is fixed for now (the view, Details only until v0.3). */
+  /** None: the choice is fixed. */
   onValueChange?: (value: string) => void;
   children: ReactNode;
 }) {

@@ -7,11 +7,13 @@ import {
   type Startup,
   stream,
   type Theme,
+  type View,
 } from "../../ipc";
 import { setSetting, useSettings } from "../../stores/settings";
 import { activeTab } from "../../stores/tabs";
 import { useWindow } from "../../stores/window";
 import { errorText, strings } from "../../strings";
+import { VIEW_COMMANDS, VIEWS } from "../file-list/view";
 import { DevButton } from "./DevButton";
 import { DevListing } from "./DevListing";
 
@@ -90,6 +92,11 @@ export function DevPanel() {
         >
           {strings.dev.toggleKeepRunning}
         </DevButton>
+        <DevButton
+          onClick={run(() => saved(setSetting("defaultView", nextView(settings?.defaultView))))}
+        >
+          {strings.dev.nextDefaultView}
+        </DevButton>
       </div>
       <p className="text-small text-fg-2">
         {settings ? strings.dev.settings(settings) : strings.dev.settingsLoading}
@@ -101,6 +108,11 @@ export function DevPanel() {
             settings.rememberFolderViews,
             settings.keepRunning,
           )}
+        </p>
+      )}
+      {settings && (
+        <p className="text-small text-fg-2">
+          {strings.dev.defaultView(strings.commands[VIEW_COMMANDS[settings.defaultView]])}
         </p>
       )}
       {result && (
@@ -125,6 +137,11 @@ function toggleStartFolder(startup: Startup | undefined) {
       ? { kind: "previousSession" }
       : { kind: "folder", path },
   );
+}
+
+function nextView(view: View | undefined): View {
+  const index = VIEWS.indexOf(view ?? "details");
+  return VIEWS[(index + 1) % VIEWS.length] ?? "details";
 }
 
 function nextTheme(theme: Theme | undefined): Theme {
