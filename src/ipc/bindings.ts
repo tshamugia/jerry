@@ -81,6 +81,13 @@ export const commands = {
 	 */
 	showInExplorer: (listing: number, entries: number[]) => typedError<null, JerryError>(__TAURI_INVOKE("show_in_explorer", { listing, entries })),
 	/**
+	 *  Shows the folder listing `listing` shows, or couldn't read, selected in Explorer in the
+	 *  folder above it; a drive root opens on its own. The next step where Jerry can't open a folder
+	 *  ("You don't have permission to open this folder"): Explorer can ask Windows for access.
+	 *  `NotFound` for a listing that is closed.
+	 */
+	listingShowInExplorer: (listing: number) => typedError<null, JerryError>(__TAURI_INVOKE("listing_show_in_explorer", { listing })),
+	/**
 	 *  Opens a terminal in the folder listing `listing` shows, or in its subfolder `entry`, or in
 	 *  the folder of its file `entry` (search results have no folder of their own): Windows
 	 *  Terminal, or Windows PowerShell where it isn't installed. `NotFound` for an entry or listing
@@ -172,8 +179,9 @@ export const commands = {
 	/**
 	 *  Renames entry `entry` of listing `listing` to `name`, in the same folder. A change of case
 	 *  only works too. Fails with `InvalidName` for a name Windows doesn't allow (no path) or another
-	 *  item there has (its path), never replacing it; with `InUse` or `AccessDenied` when Windows
-	 *  refuses; with `NotFound` when the entry is gone.
+	 *  item there has (its path), never replacing it; with `InUse` (naming the program that holds
+	 *  it, when Windows knows) or `AccessDenied` when Windows refuses; with `NotFound` when the entry
+	 *  is gone.
 	 */
 	rename: (listing: number, entry: number, name: string) => typedError<null, JerryError>(__TAURI_INVOKE("rename", { listing, entry, name })),
 	/**
@@ -242,6 +250,12 @@ export const commands = {
 	 *  start. `NotFound` if there is no such job or nothing to try again.
 	 */
 	transferRetryFailed: (job: number) => typedError<null, JerryError>(__TAURI_INVOKE("transfer_retry_failed", { job })),
+	/**
+	 *  Shows failed item `failure` of job `job` (its place in `TransferEnded::failed`) selected in
+	 *  Explorer, in its folder: the panel's Show in Explorer on an item that couldn't be copied or
+	 *  moved. `NotFound` once the job was tried again or is no longer listed.
+	 */
+	transferShowFailure: (job: number, failure: number) => typedError<null, JerryError>(__TAURI_INVOKE("transfer_show_failure", { job, failure })),
 	/**
 	 *  The queue as it is now; `transfer:changed` brings every later list. Keep the one with the
 	 *  highest `generation`.

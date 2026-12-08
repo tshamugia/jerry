@@ -1,7 +1,8 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import type { TransferEnded, TransferJob } from "../../ipc";
+import { commands, type TransferEnded, type TransferJob } from "../../ipc";
+import { showToast } from "../../stores/toasts";
 import { dismissSummary, retryTransfer, toggleFailures } from "../../stores/transfers";
-import { errorText, strings } from "../../strings";
+import { errorText, nextSteps, strings } from "../../strings";
 import { CancelIcon, CopyIcon, MoveIcon } from "../../ui/icons";
 import { lastName } from "./UnfinishedNotice";
 
@@ -70,26 +71,40 @@ export function SummaryButtons({ summary, open }: { summary: TransferEnded; open
   );
 }
 
-/** The items a job couldn't copy or move, each with why. */
+/**
+ * The items a job couldn't copy or move, each with why ("“plan.dwg” is open in AutoCAD") and,
+ * where Windows refused something on an item that is there, Show in Explorer for it.
+ */
 export function FailureList({ summary }: { summary: TransferEnded }) {
   const { failed } = summary;
   return (
     <ul aria-label={t.failures} className="flex flex-col py-1 text-small">
-      {failed.slice(0, FAILURES_SHOWN).map((failure) => {
+      {failed.slice(0, FAILURES_SHOWN).map((failure, index) => {
         const why = failure.copied
           ? `${t.copiedOnly} ${errorText(failure.error)}`
           : errorText(failure.error);
+        const name = lastName(failure.source);
         return (
           <li
             key={`${failure.source}\n${failure.target}`}
             className="flex h-6 items-center gap-3 pr-3 pl-12"
           >
             <span className="w-60 shrink-0 truncate" title={failure.source}>
-              {lastName(failure.source)}
+              {name}
             </span>
             <span className="min-w-0 flex-1 truncate text-fg-2" title={why}>
               {why}
             </span>
+            {nextSteps(failure.error).includes("showInExplorer") && (
+              <button
+                type="button"
+                aria-label={`${strings.errors.showInExplorer}: ${name}`}
+                onClick={() => void showFailure(summary.id, index)}
+                className="shrink-0 rounded-ctrl text-accent-text hover:underline"
+              >
+                {strings.errors.showInExplorer}
+              </button>
+            )}
           </li>
         );
       })}
@@ -100,4 +115,12 @@ export function FailureList({ summary }: { summary: TransferEnded }) {
       )}
     </ul>
   );
+}
+
+/** Failed item `index` of job `job`, selected in Explorer in its folder. */
+async function showFailure(job: number, index: number): Promise<void> {
+  const result = await commands.transferShowFailure(job, index);
+  if (result.status === "error") {
+    showToast({ title: strings.errors.cantShow, detail: errorText(result.error), tone: "error" });
+  }
 }

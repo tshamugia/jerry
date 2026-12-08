@@ -32,6 +32,8 @@ enum Script {
     GoneAtStart,
     /// Fails one item.
     FailOne,
+    /// Fails one item another program holds.
+    Locked,
     /// Doesn't fit.
     NoSpace,
     Panic,
@@ -159,6 +161,12 @@ impl Fake {
                 ))
             }
             Script::FailOne => self.finish_it(observer),
+            Script::Locked => {
+                let locked =
+                    || failure(JerryError::new(ErrorCode::InUse { app: None }).at(r"\\?\C:\a.txt"));
+                observer(Event::Failed(&locked()));
+                Ok(summary(Status::Done, 1, vec![locked()]))
+            }
             Script::NoSpace => Err(JerryError::new(ErrorCode::NoSpace {
                 needed: Some(10),
                 available: Some(1),
@@ -351,6 +359,10 @@ const FAST: Timing = Timing {
 };
 
 fn scene(parallel: bool) -> Scene {
+    scene_with(parallel, Arc::new(NoShell))
+}
+
+fn scene_with(parallel: bool, shell: Arc<dyn Shell>) -> Scene {
     let fake = Arc::new(Fake::default());
     let journal = Arc::new(Notes::default());
     let notices = Arc::new(Mutex::new(Vec::new()));
@@ -360,7 +372,7 @@ fn scene(parallel: bool) -> Scene {
         parallel,
         FAST,
         journal.clone(),
-        Arc::new(NoShell),
+        shell,
         move |notice| {
             lock(&sink).push(notice);
         },
@@ -832,6 +844,52 @@ fn retry_failed_tries_only_what_failed_and_only_if_something_did() {
         scene.queue.retry_failed(a).map_err(|e| e.code),
         Err(ErrorCode::NotFound)
     );
+}
+
+/// A Shell that knows who holds `a.txt`: AutoCAD.
+struct Holding;
+
+impl Bin for Holding {
+    fn recycle(&self, path: &Path) -> Result<(), JerryError> {
+        Err(JerryError::new(ErrorCode::NoRecycleBin).at(path))
+    }
+}
+
+impl Shell for Holding {
+    fn icon(&self, _: &OsStr, _: u32) -> u32 {
+        2
+    }
+
+    fn holder(&self, path: &Path) -> Result<Option<String>, JerryError> {
+        Ok(path.ends_with("a.txt").then(|| "AutoCAD".to_owned()))
+    }
+}
+
+#[test]
+fn a_locked_item_names_its_program_and_shows_by_its_place_in_the_list() {
+    let scene = scene_with(true, Arc::new(Holding));
+    scene.script("a", Script::Locked);
+    let a = scene.queue.enqueue(job(1, "a"));
+    scene.wait_state(a, &TransferState::Done);
+
+    let ended = scene.ended(a);
+    assert_eq!(
+        ended.failed[0].error.code,
+        ErrorCode::InUse {
+            app: Some("AutoCAD".into())
+        }
+    );
+    assert_eq!(
+        scene.queue.failed_item(a, 0),
+        Some(PathBuf::from(r"\\?\C:\a.txt")),
+        "the exact path, for Show in Explorer"
+    );
+    assert_eq!(scene.queue.failed_item(a, 1), None);
+    assert_eq!(scene.queue.failed_item(a + 1, 0), None);
+
+    scene.script("a", Script::Finish);
+    scene.queue.retry_failed(a).expect("tries again");
+    assert_eq!(scene.queue.failed_item(a, 0), None, "tried again");
 }
 
 #[test]

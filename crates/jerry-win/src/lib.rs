@@ -1,6 +1,7 @@
 //! Jerry's Windows integration: icons, thumbnails, Recycle Bin, clipboard, drag & drop,
-//! context menu, OneDrive, drives, registry and toast, plus the Windows look the window follows
-//! (theme, accent, Mica) and the native half of its title bar (caption-button hit-testing).
+//! context menu, OneDrive, drives, registry, toast and the program holding a file, plus the
+//! Windows look the window follows (theme, accent, Mica) and the native half of its title bar
+//! (caption-button hit-testing).
 //!
 //! This is the only crate that touches Shell, COM or OLE. OLE, clipboard, drag & drop and the
 //! native context menu run on the main STA thread; other Shell calls run on the Shell pool with
@@ -15,6 +16,7 @@ pub mod devices;
 pub mod drag;
 pub mod drives;
 pub mod folders;
+pub mod holders;
 pub mod icons;
 pub mod main_thread;
 pub mod open;

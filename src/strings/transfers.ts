@@ -168,9 +168,31 @@ const panel = {
   reorder: (name: string) => `Move ${name} in the queue`,
 };
 
+/** The toast as a job finishes with everything done (#53, design: «Toast»). */
+const toast = {
+  /** "Copied 12 files", "Moved 1 folder" (a folder with nothing in it), "Nothing copied". */
+  title: (kind: TransferKind, files: number, folders: number) => {
+    const verb = kind === "copy" ? "Copied" : "Moved";
+    if (files > 0) {
+      return `${verb} ${integer.format(files)} ${files === 1 ? "file" : "files"}`;
+    }
+    if (folders > 0) {
+      return `${verb} ${integer.format(folders)} ${folders === 1 ? "folder" : "folders"}`;
+    }
+    return kind === "copy" ? "Nothing copied" : "Nothing moved";
+  },
+  /** "to OneDrive › PROJECTS › BMW › 04_Issued". */
+  to: (route: string) => `to ${route}`,
+  /** Items left where they were because their name was taken there (Skip). */
+  skipped: (count: number) => `${integer.format(count)} skipped`,
+  /** Puts it back (#56). */
+  undo: "Undo",
+};
+
 export const transferStrings = {
   conflict,
   panel,
+  toast,
   /** The notice about jobs the Jerry before didn't finish (#50). */
   unfinished: (count: number) =>
     count === 1

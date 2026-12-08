@@ -125,8 +125,9 @@ impl Transfers {
     }
 }
 
-/// What the queue needs of Windows' Shell: the Recycle Bin a replaced file goes to, on the
-/// delete commands' Shell pool, and type icons for the conflict window.
+/// What the queue needs of Windows' Shell: the Recycle Bin a replaced file goes to and the
+/// program holding a locked file (Restart Manager), both on the delete commands' Shell pool, and
+/// type icons for the conflict window.
 struct WinShell(Deleting);
 
 impl Bin for WinShell {
@@ -139,6 +140,10 @@ impl Shell for WinShell {
     fn icon(&self, name: &OsStr, attributes: u32) -> u32 {
         let name: Vec<u16> = name.encode_wide().collect();
         jerry_win::icons::keys::type_key(&name, attributes)
+    }
+
+    fn holder(&self, path: &Path) -> Result<Option<String>, JerryError> {
+        self.0.holder(path)
     }
 }
 
@@ -256,6 +261,23 @@ pub async fn transfer_retry_failed(
     job: u32,
 ) -> Result<(), JerryError> {
     transfers.0.retry_failed(job)
+}
+
+/// Shows failed item `failure` of job `job` (its place in `TransferEnded::failed`) selected in
+/// Explorer, in its folder: the panel's Show in Explorer on an item that couldn't be copied or
+/// moved. `NotFound` once the job was tried again or is no longer listed.
+#[tauri::command]
+#[specta::specta]
+pub async fn transfer_show_failure(
+    transfers: State<'_, Transfers>,
+    job: u32,
+    failure: u32,
+) -> Result<(), JerryError> {
+    let item = transfers
+        .0
+        .failed_item(job, failure as usize)
+        .ok_or_else(|| JerryError::new(ErrorCode::NotFound))?;
+    crate::shell::reveal(item).await
 }
 
 /// Answers the conflict job `job` waits on (its state is `conflict`): one of the conflict's

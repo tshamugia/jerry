@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { commands, stream, type Tally } from "../../ipc";
-import { errorText, strings } from "../../strings";
+import { showToast } from "../../stores/toasts";
+import { errorText, nextSteps, strings } from "../../strings";
 import { Dialog } from "../../ui/Dialog";
 import { DialogButton, DialogButtons } from "../../ui/DialogButton";
 import {
@@ -35,7 +36,9 @@ export function DeleteDialog() {
       {dialog?.kind === "confirm" && (
         <Confirm key={dialogKey(dialog)} mode={dialog.mode} request={dialog.request} />
       )}
-      {dialog?.kind === "failed" && <Failed failures={dialog.failures} />}
+      {dialog?.kind === "failed" && (
+        <Failed listing={dialog.request.listing} failures={dialog.failures} />
+      )}
     </Dialog>
   );
 }
@@ -124,7 +127,11 @@ function Measure({ request }: { request: DeleteRequest }) {
   );
 }
 
-function Failed({ failures }: { failures: Failure[] }) {
+/**
+ * What a delete left behind, each entry with why ("“plan.xlsx” is open in Microsoft Excel") and,
+ * where Windows refused it, Show in Explorer; Retry tries them again, Close leaves them.
+ */
+function Failed({ listing, failures }: { listing: number; failures: Failure[] }) {
   const listed = failures.slice(0, LISTED);
   return (
     <div className="flex flex-col">
@@ -135,6 +142,19 @@ function Failed({ failures }: { failures: Failure[] }) {
             <li key={failure.id} className="break-words">
               <span className="font-semibold">{failure.name}</span>{" "}
               <span className="text-fg-2">{errorText(failure.error)}</span>
+              {nextSteps(failure.error).includes("showInExplorer") && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    aria-label={`${strings.errors.showInExplorer}: ${failure.name}`}
+                    onClick={() => void showEntry(listing, failure.id)}
+                    className="rounded-ctrl text-accent-text hover:underline"
+                  >
+                    {strings.errors.showInExplorer}
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -150,4 +170,12 @@ function Failed({ failures }: { failures: Failure[] }) {
       </DialogButtons>
     </div>
   );
+}
+
+/** Entry `entry` of listing `listing`, selected in Explorer. */
+async function showEntry(listing: number, entry: number): Promise<void> {
+  const result = await commands.showInExplorer(listing, [entry]);
+  if (result.status === "error") {
+    showToast({ title: strings.errors.cantShow, detail: errorText(result.error), tone: "error" });
+  }
 }

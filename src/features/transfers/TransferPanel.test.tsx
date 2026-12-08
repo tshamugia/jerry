@@ -66,6 +66,9 @@ function fakeCore(listed: TransferList = { generation: 0, jobs: [] }): string[] 
         calls.push(`reorder ${given.order?.join(",")}`);
       } else if (cmd === "transfer_retry_failed") {
         calls.push(`retry ${given.job}`);
+      } else if (cmd === "transfer_show_failure") {
+        const { failure } = args as { failure: number };
+        calls.push(`show ${given.job} ${failure}`);
       }
       return cmd === "transfer_list" ? listed : null;
     },
@@ -317,6 +320,51 @@ test("a job that ended with failed items leaves a summary with the list and Retr
   fireEvent.click(button("Retry"));
   expect(calls).toEqual(["retry 1"]);
   expect(panel()).toBeNull();
+});
+
+test("a failed item Windows refused shows in Explorer; a locked or gone one doesn't", async () => {
+  const calls = fakeCore();
+  await follow();
+  render(<TransferPanel />);
+  const failure = (name: string, error: TransferEnded["failed"][number]["error"]) => ({
+    source: `C:\\Projects\\BMW\\Drawings\\${name}`,
+    target: `D:\\Archive\\${name}`,
+    error,
+    copied: false,
+  });
+  const ended: TransferEnded = {
+    id: 1,
+    state: done,
+    files: 10,
+    folders: 0,
+    bytes: MB,
+    skipped: 0,
+    failed: [
+      failure("ნახაზი.dwg", {
+        code: "InUse",
+        path: String.raw`C:\Projects\BMW\Drawings\ნახაზი.dwg`,
+        params: { app: "AutoCAD Application" },
+      }),
+      failure("gone.pdf", { code: "NotFound", path: null }),
+      failure("secret.xlsx", { code: "AccessDenied", path: null }),
+    ],
+  };
+  await act(() => emit("transfer:changed", { generation: 1, jobs: [job(1, running)] }));
+  await act(() => emit("transfer:ended", ended));
+  await act(() => emit("transfer:changed", { generation: 2, jobs: [job(1, done)] }));
+  fireEvent.click(button("Show list"));
+
+  const [locked, gone] = within(
+    screen.getByRole("list", { name: "Items that failed" }),
+  ).getAllByRole("listitem");
+  expect(locked).toHaveTextContent(
+    "“ნახაზი.dwg” is open in AutoCAD Application. Close it there and try again.",
+  );
+  // Explorer can't show what's gone, and its shell extensions would read the locked file.
+  expect(locked && within(locked).queryByRole("button")).toBeNull();
+  expect(gone && within(gone).queryByRole("button")).toBeNull();
+  fireEvent.click(button("Show in Explorer: secret.xlsx"));
+  await waitFor(() => expect(calls).toEqual(["show 1 2"]));
 });
 
 test("a summary can be dismissed, and closed it shows in the status bar", async () => {

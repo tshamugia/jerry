@@ -83,6 +83,39 @@ pub async fn show_in_explorer(
         Some(folder) => vec![(folder, items)],
         None => by_folder(items),
     };
+    in_explorer(groups).await
+}
+
+/// Shows the folder listing `listing` shows, or couldn't read, selected in Explorer in the
+/// folder above it; a drive root opens on its own. The next step where Jerry can't open a folder
+/// ("You don't have permission to open this folder"): Explorer can ask Windows for access.
+/// `NotFound` for a listing that is closed.
+#[tauri::command]
+#[specta::specta]
+pub async fn listing_show_in_explorer(app: AppHandle, listing: u32) -> Result<(), JerryError> {
+    let folder = app
+        .state::<Listings>()
+        .folder(listing)
+        .ok_or_else(|| JerryError::new(ErrorCode::NotFound))?;
+    reveal(folder).await
+}
+
+/// Shows `item` selected in an Explorer window on the folder it is in, or opens it where it is
+/// in none (a drive root). Waits for Explorer a few seconds at most.
+pub async fn reveal(item: PathBuf) -> Result<(), JerryError> {
+    in_explorer(vec![placed(item)]).await
+}
+
+/// `item` as Explorer shows it: its folder, with it selected; a drive root, on its own.
+fn placed(item: PathBuf) -> (PathBuf, Vec<PathBuf>) {
+    match item.parent() {
+        Some(folder) => (folder.to_path_buf(), vec![item]),
+        None => (item, Vec::new()),
+    }
+}
+
+/// An Explorer window on each folder of `groups`, with its items selected, one after another.
+async fn in_explorer(groups: Vec<(PathBuf, Vec<PathBuf>)>) -> Result<(), JerryError> {
     jobs::background("show in Explorer", move || {
         for (folder, items) in groups {
             match jerry_win::open::show_in_explorer(folder, items).recv_timeout(OPEN_WAIT) {
@@ -151,4 +184,22 @@ pub async fn folder_copy_path(app: AppHandle, folder: u32) -> Result<(), JerryEr
         .ok_or_else(|| JerryError::new(ErrorCode::NotFound))?;
     let text = plain_path(&path).into_os_string();
     jobs::on_main("copy path", move || jerry_win::clipboard::set_text(&text)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_shows_in_its_folder_and_a_drive_root_on_its_own() {
+        let file = PathBuf::from(r"\\?\C:\Work\ნახაზი.dwg");
+        assert_eq!(
+            placed(file.clone()),
+            (PathBuf::from(r"\\?\C:\Work"), vec![file])
+        );
+        let root = PathBuf::from(r"\\?\D:\");
+        assert_eq!(placed(root.clone()), (root, Vec::new()));
+        let share = PathBuf::from(r"\\?\UNC\server\share\");
+        assert_eq!(placed(share.clone()), (share, Vec::new()));
+    }
 }

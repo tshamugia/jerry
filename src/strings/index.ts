@@ -4,6 +4,7 @@ import type { SortColumn } from "../ipc";
 import { clipboardStrings } from "./clipboard";
 import { copyingStrings } from "./copying";
 import { deleteStrings } from "./delete";
+import { errorStrings } from "./errors";
 import { propertiesStrings } from "./properties";
 import { renameStrings } from "./rename";
 import { searchStrings } from "./search";
@@ -117,7 +118,6 @@ export const strings = {
     empty: "This folder is empty. Drop files here",
     noMatch: "No items match the filter",
     loading: "Loading…",
-    retry: "Retry",
     /** A drag out of the list that couldn't start; the error says why. */
     dragFailed: "Couldn't drag the files",
     /**
@@ -281,6 +281,8 @@ export const strings = {
   updates: updateStrings,
   /** Copying and moving: the transfer queue and what a Jerry before left (v0.2). */
   transfers: transferStrings,
+  /** What to do about an error: the next steps' buttons. */
+  errors: errorStrings,
   /** Deep search (Ctrl+Shift+F) and its results tabs. */
   search: searchStrings,
   /** Select by pattern (Ctrl+Shift+A). */
@@ -423,4 +425,12 @@ export const strings = {
   },
 } as const;
 
-export { errorText, fileName, sizeText } from "./errors";
+export {
+  driveOf,
+  errorText,
+  fileName,
+  folderErrorText,
+  type NextStep,
+  nextSteps,
+  sizeText,
+} from "./errors";
