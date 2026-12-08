@@ -104,6 +104,11 @@ impl Transfers {
     pub fn conflict_file(&self, id: u32, side: ConflictSide) -> Option<ConflictFile> {
         self.0.conflict_file(id, side)
     }
+
+    /// The exact folder job `id` goes into, while it is listed (Windows' notification, #62).
+    pub fn destination(&self, id: u32) -> Option<PathBuf> {
+        self.0.destination(id)
+    }
 }
 
 /// What the queue needs of Windows' Shell: the Recycle Bin a replaced file goes to and the
@@ -139,6 +144,9 @@ impl Store for Db {
 }
 
 fn announce(app: &AppHandle, notice: Notice) {
+    // The taskbar's progress and Windows' notifications (#62) take note, quickly.
+    crate::taskbar::heard(app, &notice);
+    crate::toast::heard(app, &notice);
     let sent = match notice {
         Notice::Jobs(list) => TransfersChanged(list).emit(app),
         Notice::Progress(running) => TransfersProgressed(running).emit(app),

@@ -1035,6 +1035,26 @@ fn only_the_last_ended_jobs_stay_listed() {
     assert!(ids.contains(&last));
 }
 
+#[test]
+fn a_listed_job_gives_its_exact_destination_until_it_is_forgotten() {
+    let scene = scene(true);
+    let first = scene.queue.enqueue(job(1, "ნახაზები"));
+    scene.wait_state(first, &TransferState::Done);
+    assert_eq!(
+        scene.queue.destination(first),
+        Some(PathBuf::from(r"\\?\C:\disk1\ნახაზები")),
+        "after it ended too"
+    );
+    assert_eq!(scene.queue.destination(first + 100), None);
+
+    let mut last = first;
+    for n in 0..ENDED_KEPT {
+        last = scene.queue.enqueue(job(1, &format!("j{n}")));
+    }
+    scene.wait_state(last, &TransferState::Done);
+    assert_eq!(scene.queue.destination(first), None, "forgotten");
+}
+
 /// A drive letter over a folder, as `subst` makes one, for as long as a test needs it.
 struct Letter {
     letter: char,

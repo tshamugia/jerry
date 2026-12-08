@@ -397,6 +397,12 @@ export const commands = {
 	 */
 	updateInstall: () => __TAURI_INVOKE<void>("update_install"),
 	/**
+	 *  Shows Windows' notification about job `job` with the page's `title` and `body`, if one is due
+	 *  for `reason` and nobody showed it yet, no Jerry window is in front, and "Notify when done" is
+	 *  on. A click on it opens the job's destination in Jerry. Nothing to report back.
+	 */
+	transferToast: (job: number, reason: TransferToast, title: string, body: string) => typedError<null, JerryError>(__TAURI_INVOKE("transfer_toast", { job, reason, title, body })),
+	/**
 	 *  Fails with a real Windows error: a background job reads a file that doesn't exist, so the
 	 *  UI gets `NotFound` with the path.
 	 */
@@ -1415,6 +1421,16 @@ export type TransferState =
 { kind: "done" } | { kind: "cancelled" } | 
 /**  It couldn't start. */
 { kind: "failed"; error: JerryError };
+
+/**  Why a notification about a job is due. */
+export type TransferToast = 
+/**
+ *  It ended: it did everything it could, some items may have failed, or it couldn't start.
+ *  Not when it was cancelled.
+ */
+"ended" | 
+/**  It stopped on an error and waits: a drive went away or filled up. */
+"stopped";
 
 /**
  *  Sent to every window when the queue changes: a job came, went, was reordered or changed state.

@@ -51,6 +51,10 @@ FunctionEnd
 
     ; Toast settings Windows keeps for Jerry's AUMID (the identifier on the Start menu shortcut).
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\${BUNDLEID}"
+    ; Clicks on Jerry's notifications: its AUMID's CustomActivator and that COM class (jerry.exe),
+    ; which Jerry writes on every start (jerry_win::toast::activator).
+    DeleteRegKey HKCU "Software\Classes\AppUserModelId\${BUNDLEID}"
+    DeleteRegKey HKCU "Software\Classes\CLSID\{4A657272-7954-6F61-F63B-9EE6C522A5A9}"
 
     ; "Delete the application data": the template deletes the WebView2 data in the BUNDLEID
     ; folders; Jerry's own data is jerry.db in %APPDATA%\Jerry and the logs in %LOCALAPPDATA%\Jerry.
