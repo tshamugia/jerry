@@ -13,6 +13,8 @@ import {
 } from "../ipc/listing.testing";
 import { DEFAULT_COLUMNS } from "./columns";
 import { Folder, REMEMBER_VIEW_MS } from "./folder";
+import { useSettings } from "./settings";
+import { defaultSettings } from "./settings.testing";
 
 const BY_NAME: Sort = { column: "name", descending: false, foldersFirst: true };
 const work = { kind: "path", path: String.raw`C:\Work` } as const;
@@ -296,25 +298,80 @@ const BY_SIZE: Sort = { column: "size", descending: true, foldersFirst: true };
 const NARROW = { order: [...DEFAULT_COLUMNS.order], hidden: [], widths: { size: 90 } };
 
 test("a folder opens with the look the core gives it: its own view, or the defaults", async () => {
-  let look: Look = { kind: "saved", view: { view: "details", sort: BY_SIZE, columns: NARROW } };
+  let look: Look = { kind: "saved", view: { view: "grid", sort: BY_SIZE, columns: NARROW } };
   const core = fakeListings({ opened: () => ({ look }) });
   const folder = new Folder(7);
-  folder.applyLook({ sort: BY_NAME, columns: DEFAULT_COLUMNS });
+  folder.applyLook({ view: "details", sort: BY_NAME, columns: DEFAULT_COLUMNS });
 
   await folder.open(work);
-  expect(folder.store.getState()).toMatchObject({ sort: BY_SIZE, columns: NARROW });
+  expect(folder.store.getState()).toMatchObject({ view: "grid", sort: BY_SIZE, columns: NARROW });
   // The core started the listing with the folder's sort: nothing to sort again.
   expect(core.calls.some((call) => call.cmd === "listing_sort")).toBe(false);
 
-  look = { kind: "default", view: "details", sort: BY_NAME };
+  look = { kind: "default", view: "list", sort: BY_NAME };
   await folder.open({ kind: "path", path: String.raw`D:\Other` });
-  expect(folder.store.getState()).toMatchObject({ sort: BY_NAME, columns: DEFAULT_COLUMNS });
+  expect(folder.store.getState()).toMatchObject({
+    view: "list",
+    sort: BY_NAME,
+    columns: DEFAULT_COLUMNS,
+  });
 
   // A tab that keeps its own look (views not remembered per folder, or Refresh).
-  folder.applyLook({ sort: BY_SIZE, columns: NARROW });
+  folder.applyLook({ view: "details", sort: BY_SIZE, columns: NARROW });
   look = { kind: "tab" };
   await folder.open(work);
-  expect(folder.store.getState()).toMatchObject({ sort: BY_SIZE, columns: NARROW });
+  expect(folder.store.getState()).toMatchObject({
+    view: "details",
+    sort: BY_SIZE,
+    columns: NARROW,
+  });
+  folder.close();
+});
+
+test("another view is remembered for the folder and starts from the focused entry", async () => {
+  vi.useFakeTimers();
+  try {
+    const core = fakeListings();
+    const folder = new Folder(7);
+    await folder.open(work);
+    folder.setSelection({ selected: new Set([0]), anchor: 0, focused: 0 });
+    folder.scrollTop = 300;
+
+    folder.setView("grid");
+    expect(folder.store.getState()).toMatchObject({
+      view: "grid",
+      scrollTo: { kind: "reveal", id: 0 },
+    });
+    expect(folder.scrollTop).toBe(0);
+    folder.setView("grid");
+    vi.advanceTimersByTime(REMEMBER_VIEW_MS);
+    const saves = core.calls.filter((call) => call.cmd === "folder_view_save");
+    expect(saves.map((call) => call.args)).toMatchObject([{ folder: 101, view: { view: "grid" } }]);
+    folder.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a new tab's folder starts in the default view the settings give", () => {
+  expect(new Folder(7).store.getState().view).toBe("details");
+  useSettings.setState({ settings: { ...defaultSettings, defaultView: "list" } });
+  try {
+    expect(new Folder(8).store.getState().view).toBe("list");
+  } finally {
+    useSettings.setState({ settings: undefined });
+  }
+});
+
+test("a view picked while the folder opens wins over the folder's own", async () => {
+  const look: Look = { kind: "saved", view: { view: "list", sort: BY_SIZE, columns: NARROW } };
+  fakeListings({ opened: () => ({ look }) });
+  const folder = new Folder(7);
+
+  const opening = folder.open(work);
+  folder.setView("grid");
+  await opening;
+  expect(folder.store.getState()).toMatchObject({ view: "grid", sort: BY_SIZE, columns: NARROW });
   folder.close();
 });
 
@@ -383,7 +440,7 @@ test("the user's sort and columns are remembered for the folder once the changes
     expect(saves().at(-1)?.args).toMatchObject({ folder: 101, view: { sort: { column: "type" } } });
 
     // A look the tab takes isn't the user's: nothing is saved.
-    folder.applyLook({ sort: BY_SIZE, columns: NARROW });
+    folder.applyLook({ view: "grid", sort: BY_SIZE, columns: NARROW });
     vi.advanceTimersByTime(REMEMBER_VIEW_MS);
     expect(saves()).toHaveLength(2);
     folder.close();

@@ -6,6 +6,7 @@ import {
   pasteEntries,
 } from "../features/clipboard/clipboard";
 import { canDelete, startDelete } from "../features/delete/flow";
+import { showView } from "../features/file-list/view";
 import { focusFilter } from "../features/filter/focus";
 import { canEditAddress, editAddress } from "../features/navigation/address";
 import {
@@ -33,6 +34,13 @@ import {
   showInExplorer,
 } from "../features/navigation/shell";
 import { togglePreview } from "../features/preview/commands";
+import { canShowProperties, showProperties } from "../features/properties/flow";
+import {
+  calculateChosenSizes,
+  canCalculateSize,
+  canStopCalculating,
+  stopChosenSizes,
+} from "../features/properties/sizes";
 import {
   canCreateFolder,
   cancelRename,
@@ -251,9 +259,30 @@ export const COMMANDS: readonly Command[] = [
   { id: "comparePanes", group: "panes", keys: ["Ctrl+F9"], context: "global" },
 
   // View.
-  { id: "detailsView", group: "view", keys: ["Ctrl+Shift+1"], context: "global" },
-  { id: "listView", group: "view", keys: ["Ctrl+Shift+2"], context: "global" },
-  { id: "gridView", group: "view", keys: ["Ctrl+Shift+3"], context: "global" },
+  {
+    id: "detailsView",
+    group: "view",
+    keys: ["Ctrl+Shift+1"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("details"),
+  },
+  {
+    id: "listView",
+    group: "view",
+    keys: ["Ctrl+Shift+2"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("list"),
+  },
+  {
+    id: "gridView",
+    group: "view",
+    keys: ["Ctrl+Shift+3"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("grid"),
+  },
   {
     id: "toggleHidden",
     group: "view",
@@ -347,7 +376,31 @@ export const COMMANDS: readonly Command[] = [
     enabled: canDelete,
     run: () => void startDelete(true),
   },
-  { id: "properties", group: "files", keys: ["Alt+Enter"], context: "list" },
+  {
+    id: "properties",
+    group: "files",
+    keys: ["Alt+Enter"],
+    context: "list",
+    enabled: canShowProperties,
+    run: () => void showProperties(),
+  },
+  // No shortcuts in the PRD: the context menu has them on folders, and the palette (v1.0).
+  {
+    id: "calculateSize",
+    group: "files",
+    keys: [],
+    context: "list",
+    enabled: canCalculateSize,
+    run: calculateChosenSizes,
+  },
+  {
+    id: "stopCalculateSize",
+    group: "files",
+    keys: [],
+    context: "list",
+    enabled: canStopCalculating,
+    run: stopChosenSizes,
+  },
   {
     id: "copyPath",
     group: "files",

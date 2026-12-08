@@ -101,6 +101,14 @@
   --spacing-filter: var(--jerry-filter-h);
   --spacing-col-header: var(--jerry-col-header-h);
   --spacing-col-name: var(--jerry-col-name-min-w);
+  /* Grid view: a cell's row, its thumbnail area and the icon where there is no thumbnail. */
+  --spacing-grid-row: var(--jerry-grid-row-h);
+  --spacing-grid-gap: var(--jerry-grid-gap);
+  --spacing-grid-pad-x: var(--jerry-grid-pad-x);
+  --spacing-grid-pad-y: var(--jerry-grid-pad-y);
+  --spacing-grid-thumb-w: var(--jerry-grid-thumb-w);
+  --spacing-grid-thumb-h: var(--jerry-grid-thumb-h);
+  --spacing-grid-icon: var(--jerry-grid-icon);
   --spacing-transfer: var(--jerry-transfer-h);
   /* The transfer panel's queue and failed items, above its row: taller lists scroll. */
   --spacing-transfer-list: 240px;

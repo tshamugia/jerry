@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { Settings } from "../ipc";
 import { fakeListings } from "../ipc/listing.testing";
+import { useSettings } from "../stores/settings";
 import { defaultSettings } from "../stores/settings.testing";
 import { addTab, resetTabs } from "../stores/tabs";
 import { useWindow } from "../stores/window";
@@ -214,6 +215,29 @@ test("the toolbar acts on the pane's tab: Back, Forward and Up as its history al
   const menu = await screen.findByRole("menu", { name: "Forward history" });
   fireEvent.click(within(menu).getByRole("menuitem", { name: "C:\\" }));
   expect(tab.store.getState().index).toBe(1);
+});
+
+test("the view switch shows the tab's view and switches it; before a tab, the default one", async () => {
+  fakeListings();
+  const settings: Settings = { ...defaultSettings, defaultView: "list" };
+  useSettings.setState({ settings });
+  render(<Frame settings={settings} />);
+  const left = () => screen.getByRole("region", { name: /^Left pane/ });
+  const view = (name: "Details" | "List" | "Grid", key: number) =>
+    within(left()).getByRole("button", { name: `${name} view (Ctrl+Shift+${key})` });
+  expect(view("List", 2)).toHaveAttribute("aria-pressed", "true");
+  expect(view("List", 2)).toBeDisabled();
+
+  const tab = await act(async () => {
+    const added = addTab("left");
+    await added.open({ kind: "path", path: String.raw`C:\Work` });
+    return added;
+  });
+  fireEvent.click(view("Grid", 3));
+  expect(tab.folder.store.getState().view).toBe("grid");
+  expect(view("Grid", 3)).toHaveAttribute("aria-pressed", "true");
+  expect(view("Details", 1)).toHaveAttribute("aria-pressed", "false");
+  useSettings.setState({ settings: undefined });
 });
 
 test("each pane shows its own content, and the preview zone its own", async () => {
