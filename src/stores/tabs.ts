@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { searchKey, searchTitle } from "../features/search/query";
 import type { Crumb, ListingOpened, ListingTarget, SearchOpened } from "../ipc";
-import { Folder, type Restore, type SearchSpec } from "./folder";
+import { Folder, type FolderLook, type Restore, type SearchSpec } from "./folder";
 import type { PaneSide } from "./window";
 
 /** A folder in a tab's history. */
@@ -40,7 +40,7 @@ export const MAX_HISTORY = 100;
 export const MAX_CLOSED = 25;
 
 /** What a new tab takes from the tab it opens from, so the folder looks the same there. */
-type Look = Pick<ReturnType<Folder["store"]["getState"]>, "sort" | "columns">;
+type Look = FolderLook;
 
 const entryOf = (opened: ListingOpened): HistoryEntry => ({
   folder: opened.folder,
@@ -101,10 +101,10 @@ export class Tab {
     return history[index];
   }
 
-  /** The sort and columns, for a tab opened from this one. */
+  /** The view, sort and columns, for a tab opened from this one. */
   look(): Look {
-    const { sort, columns } = this.folder.store.getState();
-    return { sort, columns };
+    const { view, sort, columns } = this.folder.store.getState();
+    return { view, sort, columns };
   }
 
   /**

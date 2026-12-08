@@ -283,20 +283,27 @@ test("Sort by sorts the folder by a column, then in a direction", async () => {
   expect(folder.store.getState().sort).toMatchObject({ column: "modified", descending: true });
 });
 
-test("View shows Details, and switches hidden files and compact rows", async () => {
-  const { calls } = await shown();
-  const menu = await rightClick(emptySpace());
+test("View shows the folder's view and switches it, hidden files and compact rows", async () => {
+  const { calls, folder } = await shown();
+  let menu = await rightClick(emptySpace());
   fireEvent.keyDown(within(menu).getByRole("menuitem", { name: "View" }), { key: "Enter" });
-  const sub = await screen.findByRole("menu", { name: "View" });
+  let sub = await screen.findByRole("menu", { name: "View" });
   expect(items(sub)).toEqual([
     "Details view Ctrl+Shift+1",
-    "List view Ctrl+Shift+2 (off)",
-    "Grid view Ctrl+Shift+3 (off)",
+    "List view Ctrl+Shift+2",
+    "Grid view Ctrl+Shift+3",
     "—",
     "Hidden files Ctrl+H",
     "Compact rows Ctrl+Alt+D",
   ]);
   expect(within(sub).getByRole("menuitemradio", { name: /Details/ })).toBeChecked();
+  fireEvent.click(within(sub).getByRole("menuitemradio", { name: /Grid view/ }));
+  await waitFor(() => expect(folder.store.getState().view).toBe("grid"));
+
+  menu = await rightClick(screen.getByRole("listbox", { name: "Left pane files" }));
+  fireEvent.keyDown(within(menu).getByRole("menuitem", { name: "View" }), { key: "Enter" });
+  sub = await screen.findByRole("menu", { name: "View" });
+  expect(within(sub).getByRole("menuitemradio", { name: /Grid view/ })).toBeChecked();
   fireEvent.click(within(sub).getByRole("menuitemcheckbox", { name: /Hidden files/ }));
   await waitFor(() =>
     expect(sent(calls, "settings_set")).toContainEqual({ key: "showHidden", value: true }),

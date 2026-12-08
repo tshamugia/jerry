@@ -6,6 +6,7 @@ import {
   pasteEntries,
 } from "../features/clipboard/clipboard";
 import { canDelete, startDelete } from "../features/delete/flow";
+import { showView } from "../features/file-list/view";
 import { focusFilter } from "../features/filter/focus";
 import { canEditAddress, editAddress } from "../features/navigation/address";
 import {
@@ -250,9 +251,30 @@ export const COMMANDS: readonly Command[] = [
   { id: "comparePanes", group: "panes", keys: ["Ctrl+F9"], context: "global" },
 
   // View.
-  { id: "detailsView", group: "view", keys: ["Ctrl+Shift+1"], context: "global" },
-  { id: "listView", group: "view", keys: ["Ctrl+Shift+2"], context: "global" },
-  { id: "gridView", group: "view", keys: ["Ctrl+Shift+3"], context: "global" },
+  {
+    id: "detailsView",
+    group: "view",
+    keys: ["Ctrl+Shift+1"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("details"),
+  },
+  {
+    id: "listView",
+    group: "view",
+    keys: ["Ctrl+Shift+2"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("list"),
+  },
+  {
+    id: "gridView",
+    group: "view",
+    keys: ["Ctrl+Shift+3"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("grid"),
+  },
   {
     id: "toggleHidden",
     group: "view",

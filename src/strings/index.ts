@@ -98,7 +98,7 @@ export const strings = {
     open: "Open all",
     cancel: "Cancel",
   },
-  /** A pane's file list (Details view). */
+  /** A pane's file list, in every view. */
   fileList: {
     files: (pane: string) => `${pane} files`,
     columns: sortColumns,
@@ -312,6 +312,9 @@ export const strings = {
     toggleFolderViews: "Toggle folder views",
     /** "Keep Jerry running in the background" (#43) until the Settings window (#82). */
     toggleKeepRunning: "Toggle keep running",
+    /** The default view (#68) until the Settings window (#82). */
+    nextDefaultView: "Next default view",
+    defaultView: (view: string) => `New tabs and folders without their own view open in ${view}.`,
     sessionSettings: (
       startFolder: string | undefined,
       folderViews: boolean,

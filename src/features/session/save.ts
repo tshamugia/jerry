@@ -29,7 +29,7 @@ export function saveSession(): () => void {
     }
   };
 
-  // Every tab's history, and its folder's sort and columns (not every batch it receives).
+  // Every tab's history, and its folder's view, sort and columns (not every batch it receives).
   const watched = new Map<number, () => void>();
   const watchTabs = () => {
     const { left, right } = useTabs.getState();
@@ -39,7 +39,13 @@ export function saveSession(): () => void {
       if (tab && !watched.has(id)) {
         const stopHistory = tab.store.subscribe(queue);
         const stopLook = tab.folder.store.subscribe((state, before) => {
-          if (state.sort !== before.sort || state.columns !== before.columns) queue();
+          if (
+            state.view !== before.view ||
+            state.sort !== before.sort ||
+            state.columns !== before.columns
+          ) {
+            queue();
+          }
         });
         watched.set(id, () => {
           stopHistory();
@@ -97,9 +103,8 @@ export function snapshot(): SessionSave {
           focus: search ? null : (focus ?? null),
         })),
         index: Math.max(index, 0),
-        // v0.1 shows only Details (List and Grid come in v0.3).
         view: {
-          view: "details",
+          view: state.view,
           sort,
           columns: {
             order: [...columns.order],

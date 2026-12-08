@@ -71,6 +71,12 @@ Overlays:
 
 Left pane in `view="grid"`: 4 columns, 124 px rows, 4 px gap, 10/8 px padding. Each cell: 92×70 thumbnail area (folders 64×54 icon, drawings as A-series sheet thumbnails, spreadsheets as a sheet preview, photos as image placeholders) + up to two lines of 12 px centered name.
 
+Built (#68) with the `--jerry-grid-*` tokens: the canvas's 4 columns are what a 460 px pane holds, so the column count follows the pane's width (cells at least 104 px wide share it). Where Windows has no thumbnail (folders, most types) the cell shows the 64 px type icon in the thumbnail area. Selection, hover and focus look as on rows, on the whole cell.
+
+## List view
+
+Not in the canvas; built (#68) as Explorer's List: rows of the density's height (16 px icon + name, the row's selection, hover and focus look) in columns that fill the pane top to bottom and scroll sideways. A column is as wide as the longest names need, 160–360 px (`--jerry-list-col-min-w`, `--jerry-list-col-max-w`), 4 px apart, 4 px padding around the list. No column header.
+
 ## Settings window (960×640)
 
 Own title bar (40 px, minimize + close). Left nav 260 px with "Find a setting" search and sections: General, Appearance, Panes & tabs, Keyboard, File operations, Preview, Integrations, About (selected = `navSel` + accent pill). Content on #F9F9F9 with a 28 px page title and setting cards (white, 1 px #E5E5E5, radius 4, padding 14/16; icon, label + 12 px description, control on the right). Appearance shows: App theme (Use system setting), Accent color (Match Windows + 6 swatches: Blue #005FB8, Teal #0F7B74, Indigo #5B5FC7, Graphite #4A5560, Plum #8A3B7A, Rust #A4432A), Row density (Comfortable · 30 px / Compact · 24 px with a live sample of hover, selected and focus rows), Mica background (on), Show folders first (on), Show hidden and system files (off). Toggles are 40×20 Windows switches.

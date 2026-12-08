@@ -1,10 +1,14 @@
-import { memo } from "react";
+import { memo, type ReactElement } from "react";
 import { useStore } from "zustand";
+import { VIEW_COMMANDS, VIEWS } from "../features/file-list/view";
 import { FilterField } from "../features/filter/FilterField";
 import { AddressBar } from "../features/navigation/AddressBar";
 import { useAddressEdit } from "../features/navigation/address";
 import { SearchBar } from "../features/search/SearchBar";
+import type { View } from "../ipc";
+import { type Folder, useFolder } from "../stores/folder";
 import { useCommandLabel } from "../stores/keymap";
+import { useSetting } from "../stores/settings";
 import { type Tab, useActiveTab } from "../stores/tabs";
 import type { PaneSide } from "../stores/window";
 import { strings } from "../strings";
@@ -32,46 +36,80 @@ const NAV_BUTTON = "size-toolbar-btn rounded-ctrl";
  * A pane's toolbar, laid out as the design: Back, Forward, Up, the address bar and the command
  * palette button; under them the quick filter and the view switcher. It acts on the tab the pane
  * shows; right-clicking Back or Forward lists the tab's folders that way. The address bar shows
- * the folder as segments, a text field on a click or Ctrl+L (`AddressBar`). Controls stay disabled until their
- * features arrive (palette, List and Grid views). Its buttons are commands, so their tooltips
- * show the shortcuts in force.
+ * the folder as segments, a text field on a click or Ctrl+L (`AddressBar`). The view switch shows
+ * the tab's view and changes it. Controls stay disabled until their features arrive (palette).
+ * Its buttons are commands, so their tooltips show the shortcuts in force.
  */
 export const PaneToolbar = memo(function PaneToolbar({ pane }: { pane: PaneSide }) {
   const tab = useActiveTab(pane);
-  const labels = {
-    palette: useCommandLabel("palette"),
-    detailsView: useCommandLabel("detailsView"),
-    listView: useCommandLabel("listView"),
-    gridView: useCommandLabel("gridView"),
-  };
+  const palette = useCommandLabel("palette");
   return (
     <div className="flex shrink-0 flex-col gap-1.5 bg-bar px-2 pt-1.5 pb-2">
       <div className="flex items-center gap-0.5">
         {tab ? <Navigation tab={tab} pane={pane} /> : <NoNavigation />}
-        <IconButton label={labels.palette} disabled className="ml-1 size-toolbar-btn rounded-ctrl">
+        <IconButton label={palette} disabled className="ml-1 size-toolbar-btn rounded-ctrl">
           <PaletteIcon />
         </IconButton>
       </div>
       <div className="flex items-center gap-2">
         {tab && <FilterField folder={tab.folder} pane={pane} />}
-        <fieldset
-          aria-label={t.view}
-          className="flex gap-0.5 rounded-ctrl border border-ctrl-border bg-ctrl p-0.5"
-        >
-          <IconButton label={labels.detailsView} pressed className="h-5.5 w-6.5 rounded-kbd">
-            <DetailsIcon />
-          </IconButton>
-          <IconButton label={labels.listView} disabled className="h-5.5 w-6.5 rounded-kbd">
-            <ListIcon />
-          </IconButton>
-          <IconButton label={labels.gridView} disabled className="h-5.5 w-6.5 rounded-kbd">
-            <GridIcon />
-          </IconButton>
-        </fieldset>
+        {tab ? <FolderViewSwitch folder={tab.folder} /> : <DefaultViewSwitch />}
       </div>
     </div>
   );
 });
+
+const VIEW_ICONS: Record<View, () => ReactElement> = {
+  details: DetailsIcon,
+  list: ListIcon,
+  grid: GridIcon,
+};
+
+/** The view switch for the tab's folder. */
+function FolderViewSwitch({ folder }: { folder: Folder }) {
+  const shown = useFolder(folder, (state) => state.view);
+  return <ViewSwitch shown={shown} onPick={(view) => folder.setView(view)} />;
+}
+
+/** Before the pane has a tab: the view its first tab will open in, disabled. */
+function DefaultViewSwitch() {
+  return <ViewSwitch shown={useSetting("defaultView") ?? "details"} />;
+}
+
+/**
+ * The segmented control for a tab's view: Details, List and Grid, the one `shown` pressed. It
+ * acts on its own pane's tab, as Ctrl+Shift+1/2/3 do on the active pane's. Without `onPick`
+ * (the pane has no tab yet) it is disabled.
+ */
+function ViewSwitch({ shown, onPick }: { shown?: View; onPick?: (view: View) => void }) {
+  const labels = {
+    details: useCommandLabel(VIEW_COMMANDS.details),
+    list: useCommandLabel(VIEW_COMMANDS.list),
+    grid: useCommandLabel(VIEW_COMMANDS.grid),
+  };
+  return (
+    <fieldset
+      aria-label={t.view}
+      className="flex gap-0.5 rounded-ctrl border border-ctrl-border bg-ctrl p-0.5"
+    >
+      {VIEWS.map((view) => {
+        const Icon = VIEW_ICONS[view];
+        return (
+          <IconButton
+            key={view}
+            label={labels[view]}
+            pressed={shown === view}
+            disabled={!onPick}
+            onClick={() => onPick?.(view)}
+            className="h-5.5 w-6.5 rounded-kbd"
+          >
+            <Icon />
+          </IconButton>
+        );
+      })}
+    </fieldset>
+  );
+}
 
 /** Back, Forward, Up and the address bar with Refresh, for `tab`. */
 function Navigation({ tab, pane }: { tab: Tab; pane: PaneSide }) {

@@ -28,6 +28,7 @@ import { chosenItems } from "../navigation/open";
 import { openInTerminal } from "../navigation/shell";
 import { shownRows } from "../selection/commands";
 import { addFavorite } from "../sidebar/favorites";
+import { VIEW_COMMANDS, VIEWS } from "./view";
 
 const t = strings.fileList.menu;
 
@@ -76,7 +77,7 @@ export function ListMenu({ kind, folder }: { kind: ListMenuKind; folder: Folder 
       {group.map((item) =>
         "sub" in item ? (
           item.sub === "view" ? (
-            <ViewMenu key="view" keymap={keymap} />
+            <ViewMenu key="view" keymap={keymap} folder={folder} />
           ) : (
             <SortMenu key="sortBy" folder={folder} />
           )
@@ -192,12 +193,11 @@ function CommandItem({ entry, keymap }: { entry: Entry; keymap: Keymap<Command> 
   );
 }
 
-const VIEWS = ["detailsView", "listView", "gridView"] as const;
-
-/** View: the list's layout (Details only until v0.3), hidden files and row density. */
-function ViewMenu({ keymap }: { keymap: Keymap<Command> }) {
+/** View: the list's layout (Details, List, Grid), hidden files and row density. */
+function ViewMenu({ keymap, folder }: { keymap: Keymap<Command>; folder: Folder }) {
   const showHidden = useSetting("showHidden") ?? false;
   const density = useSetting("density") ?? "comfortable";
+  const shown = useFolder(folder, (state) => state.view);
   const shortcut = (id: CommandId) => shortcutsOf(keymap, id)[0];
   const toggle = (id: CommandId) => {
     const command = commandById(id);
@@ -205,10 +205,16 @@ function ViewMenu({ keymap }: { keymap: Keymap<Command> }) {
   };
   return (
     <MenuSub label={t.view}>
-      <MenuRadioGroup value="detailsView">
-        {VIEWS.map((id) => (
-          <MenuRadio key={id} value={id} shortcut={shortcut(id)} disabled={id !== "detailsView"}>
-            {strings.commands[id]}
+      <MenuRadioGroup
+        value={shown}
+        onValueChange={(value) => {
+          const view = VIEWS.find((each) => each === value);
+          if (view) folder.setView(view);
+        }}
+      >
+        {VIEWS.map((view) => (
+          <MenuRadio key={view} value={view} shortcut={shortcut(VIEW_COMMANDS[view])}>
+            {strings.commands[VIEW_COMMANDS[view]]}
           </MenuRadio>
         ))}
       </MenuRadioGroup>
