@@ -9,6 +9,7 @@ import { restoreSession } from "./features/session/restore";
 import { saveSession } from "./features/session/save";
 import { syncFavorites } from "./features/sidebar/favorites";
 import { syncSidebar } from "./features/sidebar/store";
+import { syncTransferToasts } from "./features/transfers/toast";
 import { syncAppearance } from "./stores/appearance";
 import { loadKeymap } from "./stores/keymap";
 import { syncSettings } from "./stores/settings";
@@ -38,6 +39,7 @@ syncSidebar();
 syncFavorites();
 syncUpdates();
 syncTransfers();
+syncTransferToasts();
 void loadKeymap();
 createRoot(root).render(
   <StrictMode>

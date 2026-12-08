@@ -50,7 +50,7 @@ use super::journal::{Counts, Journal, Unfinished, remove_part};
 use super::{Answer, Bin, Conflict, Control, Event, Failure, Job, Phase, Resume, Status, Summary};
 use crate::delete::Tally;
 use crate::drives::quiet_errors;
-use crate::error::{ErrorCode, JerryError, display_path};
+use crate::error::{ErrorCode, JerryError, display_path, name_holders};
 use crate::job::run_job;
 use crate::listing::filetime_to_unix_ms;
 use crate::volume::{self, Lane, same_root};
@@ -86,11 +86,20 @@ pub enum Notice {
 }
 
 /// What the queue needs from Windows' Shell, which core doesn't call (CLAUDE.md): `jerry_win`
-/// has it, and the app hands it over. The Recycle Bin a replaced file goes to, and icons.
+/// has it, and the app hands it over. The Recycle Bin a replaced file goes to, icons, and the
+/// program that holds a file.
 pub trait Shell: Bin + 'static {
     /// The key of the type icon (`icon://type-<key>`) of an item named `name` with
     /// `attributes`, for the conflict window.
     fn icon(&self, name: &OsStr, attributes: u32) -> u32;
+
+    /// The program that has `path` open, for an item that failed with `InUse` ("open in
+    /// AutoCAD"): Restart Manager, with a timeout. Called on a job's thread as its turn ends,
+    /// for the first few such items ([`name_holders`]). None by default: no Shell to ask.
+    fn holder(&self, path: &Path) -> Result<Option<String>, JerryError> {
+        let _ = path;
+        Ok(None)
+    }
 }
 
 /// No Shell, for tests: no Recycle Bin takes anything, and every icon is a plain file's.
@@ -785,6 +794,29 @@ impl Queue {
         })
     }
 
+    /// The exact path behind failed item `index` of job `id`, in the order its
+    /// [`TransferEnded::failed`] lists them: the file the error is about, else the item. For the
+    /// panel's Show in Explorer, so the UI never sends a path. None once the job is tried again
+    /// or no longer listed.
+    pub fn failed_item(&self, id: u32, index: usize) -> Option<PathBuf> {
+        let mut state = self.0.lock();
+        let entry = state.find(id)?;
+        let Next::Retry(summary) = &entry.next else {
+            return None;
+        };
+        if !entry.ended() {
+            return None;
+        }
+        let failure = summary.failed.get(index)?;
+        Some(
+            failure
+                .error
+                .path
+                .clone()
+                .unwrap_or_else(|| failure.source.clone()),
+        )
+    }
+
     /// Puts the jobs of `order` first, in that order; the others follow as they were. Ids that
     /// aren't listed (a job that ended meanwhile) do nothing.
     pub fn reorder(&self, order: &[u32]) {
@@ -1100,8 +1132,13 @@ impl Shared {
         }
     }
 
-    /// Takes in the end of a job's turn.
-    fn finish(self: &Arc<Self>, id: u32, next: Next, result: Result<Summary, JerryError>) {
+    /// Takes in the end of a job's turn. The items that failed because another program holds
+    /// them get its name first, off the lock: the program likely still has them open.
+    fn finish(self: &Arc<Self>, id: u32, next: Next, mut result: Result<Summary, JerryError>) {
+        if let Ok(summary) = &mut result {
+            let errors = summary.failed.iter_mut().map(|failure| &mut failure.error);
+            name_holders(errors, |path| self.shell.holder(path));
+        }
         let mut state = self.lock();
         let Some(entry) = state.find(id) else {
             return;

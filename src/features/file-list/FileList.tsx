@@ -23,7 +23,7 @@ import { useKeymap } from "../../stores/keymap";
 import { useSetting } from "../../stores/settings";
 import type { Tab } from "../../stores/tabs";
 import { type PaneSide, useWindow } from "../../stores/window";
-import { errorText, strings } from "../../strings";
+import { strings } from "../../strings";
 import { ContextMenu, openContextMenuAt } from "../../ui/ContextMenu";
 import { useCutRows } from "../clipboard/clipboard";
 import { openItems } from "../navigation/open";
@@ -45,6 +45,7 @@ import { ColumnHeader } from "./ColumnHeader";
 import { columnWidths } from "./cells";
 import { dragOut } from "./dragOut";
 import { FileRow } from "./FileRow";
+import { FolderError } from "./FolderError";
 import { locationText } from "./format";
 import { ListMenu, type ListMenuKind } from "./ListMenu";
 import { useShownRows } from "./rows";
@@ -346,16 +347,7 @@ export const FileList = memo(function FileList({ tab, pane }: { tab: Tab; pane: 
   const name = pane === "left" ? strings.frame.leftPane : strings.frame.rightPane;
   const message =
     status === "failed" && error ? (
-      <>
-        <p>{errorText(error)}</p>
-        <button
-          type="button"
-          onClick={() => void folder.refresh()}
-          className="pointer-events-auto h-8 rounded-ctrl border border-ctrl-border bg-ctrl px-3 text-fg hover:bg-hover"
-        >
-          {strings.fileList.retry}
-        </button>
-      </>
+      <FolderError tab={tab} error={error} />
     ) : rows.length > 0 ? null : filter !== "" && total > 0 ? (
       strings.fileList.noMatch
     ) : status === "ready" ? (

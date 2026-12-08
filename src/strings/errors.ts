@@ -21,9 +21,14 @@ export function errorText(error: JerryError): string {
     }
     case "NoSpace": {
       const { needed, available } = error.params;
-      return needed === null || available === null
-        ? "There isn't enough space on the drive."
-        : `There isn't enough space on the drive: ${sizeText(needed)} needed, ${sizeText(available)} free.`;
+      const drive = error.path === null ? undefined : driveOf(error.path);
+      if (needed === null || available === null) {
+        return drive ? `${drive} is full.` : "There isn't enough space on the drive.";
+      }
+      const sizes = `${sizeText(needed)} needed, ${sizeText(available)} free.`;
+      return drive
+        ? `${drive} doesn't have enough space: ${sizes}`
+        : `There isn't enough space on the drive: ${sizes}`;
     }
     case "InvalidName":
       return name ? `${name} isn't a valid name here.` : "This name isn't valid here.";
@@ -48,6 +53,67 @@ export function errorText(error: JerryError): string {
     case "Internal":
       return "Something went wrong in Jerry. Details are in the log.";
   }
+}
+
+/**
+ * Why a folder couldn't be shown, for the file list: a refused folder in the PRD's words, the
+ * rest as `errorText` says it.
+ */
+export function folderErrorText(error: JerryError): string {
+  return error.code === "AccessDenied"
+    ? "You don't have permission to open this folder."
+    : errorText(error);
+}
+
+/** A next step for an error: a button that every error message offers one of. */
+export type NextStep = "retry" | "showInExplorer" | "skip";
+
+/**
+ * What the user can do about `error` (PRD «შეცდომები…»), best first; each place offers those it
+ * can. Retry once the cause is gone (the program closed, space freed, the drive back), Show in
+ * Explorer where Windows refused something on an item that is there (Explorer can ask for
+ * access), Skip to leave the item as it is.
+ */
+export function nextSteps(error: JerryError): NextStep[] {
+  switch (error.code) {
+    case "AccessDenied":
+      return ["showInExplorer", "retry", "skip"];
+    case "InUse":
+    case "Os":
+      return ["retry", "showInExplorer", "skip"];
+    case "NoSpace":
+    case "DeviceGone":
+    case "Internal":
+      return ["retry", "skip"];
+    case "NotFound":
+    case "InvalidName":
+    case "NoRecycleBin":
+    case "IntoItself":
+      return ["skip"];
+    case "Cancelled":
+      return [];
+  }
+}
+
+/** The next steps' buttons, and what comes of them. */
+export const errorStrings = {
+  retry: "Retry",
+  skip: "Skip",
+  showInExplorer: "Show in Explorer",
+  /** Skip, in a folder that couldn't be opened: back to the one before. */
+  goBack: "Go back",
+  /** Show in Explorer failed; the reason follows. */
+  cantShow: "Couldn't show it in Explorer",
+} as const;
+
+/** The drive a path is on, as Explorer names it: `D:`, or `\\server\share` for a share. */
+export function driveOf(path: string): string {
+  const drive = /^[A-Za-z]:/.exec(path);
+  if (drive) {
+    return drive[0].toUpperCase();
+  }
+  const share = /^\\\\[^\\]+\\[^\\]+/.exec(path);
+  return share ? share[0] : path;
 }
 
 /** The last part of a Windows path: `C:\Work\plan.dwg` → `plan.dwg`, `C:\` → `C:`. */
