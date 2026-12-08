@@ -154,6 +154,7 @@ test("a file's menu: Jerry's commands with their shortcuts, Windows options last
     "—",
     "Open in Terminal",
     "Show in Explorer",
+    "Properties Alt+Enter",
     "—",
     "Windows options… (off)",
   ]);
@@ -170,6 +171,8 @@ test("a folder's menu opens it in a new tab and adds it to the favorites", async
   let menu = await rightClick(within(row("Plot")).getByText("Plot"));
   expect(items(menu).slice(0, 2)).toEqual(["Open Enter", "Open in new tab Ctrl+Enter"]);
   expect(items(menu)).toContain("Add to favorites Ctrl+Shift+D");
+  // Calculate size, on folders only (#74).
+  expect(items(menu)).toContain("Calculate size");
 
   fireEvent.click(within(menu).getByRole("menuitem", { name: /Add to favorites/ }));
   await waitFor(() => expect(sent(calls, "favorites_add")).toEqual([{ listing: 1, entry: 0 }]));

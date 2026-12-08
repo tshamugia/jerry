@@ -25,6 +25,9 @@ export interface FileRowProps {
   location: string | undefined;
   locationShown: string | undefined;
   size: number;
+  /** A folder's size from Calculate size (#74), as its Size cell shows it, and the cell's tooltip. */
+  calculatedSize?: string;
+  calculatedTitle?: string;
   modified: number;
   created: number;
   attributes: number;
@@ -88,7 +91,7 @@ export const FileRow = memo(function FileRow(props: FileRowProps) {
           <div
             key={column}
             role="gridcell"
-            title={column === "location" ? props.location : undefined}
+            title={cellTitle(column, props)}
             className={`${WIDTH_CLASS[column]} truncate text-fg-2 text-small ${faded} ${at === 0 ? "" : "pl-2"} ${column === "size" ? "text-right" : ""} ${NUMERIC.has(column) ? "tabular-nums" : ""}`}
           >
             {cellText(column, props, folder)}
@@ -141,6 +144,11 @@ function NameCell({
   );
 }
 
+function cellTitle(column: ColumnId, row: FileRowProps): string | undefined {
+  if (column === "location") return row.location;
+  return column === "size" ? row.calculatedTitle : undefined;
+}
+
 function cellText(column: ColumnId, row: FileRowProps, folder: boolean): string {
   switch (column) {
     case "modified":
@@ -150,7 +158,7 @@ function cellText(column: ColumnId, row: FileRowProps, folder: boolean): string 
     case "type":
       return typeName(row.name, folder);
     case "size":
-      return sizeCell(row.size, folder);
+      return row.calculatedSize ?? sizeCell(row.size, folder);
     case "extension":
       return extensionOf(row.name, folder);
     case "location":

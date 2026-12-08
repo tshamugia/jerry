@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 /** A dialog's row of buttons, at its bottom right under a line. */
 export function DialogButtons({ children }: { children: ReactNode }) {
@@ -10,7 +10,11 @@ export function DialogButton({
   primary = false,
   className = "",
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  primary?: boolean;
+  /** To focus it, say as a dialog's first answer. */
+  ref?: Ref<HTMLButtonElement>;
+}) {
   return (
     <button
       type="button"
