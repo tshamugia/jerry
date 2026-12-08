@@ -46,6 +46,7 @@ fn job(sources: &[&Path], destination: &Path) -> Job {
         kind: Kind::Move,
         sources: sources.iter().map(|source| source.to_path_buf()).collect(),
         destination: destination.to_owned(),
+        names: Vec::new(),
     }
 }
 
@@ -579,6 +580,89 @@ fn resume_it(job: &Job, resume: &Resume, control: &Control) -> (Summary, Vec<Str
     (summary, written, taken)
 }
 
+/// Duplicate (Ctrl+D): copies into their own folder under the names it picked.
+fn duplicate(sources: &[&Path]) -> Job {
+    let folder = sources[0].parent().unwrap().to_owned();
+    let mut names = Vec::new();
+    let mut taken = Vec::new();
+    for source in sources {
+        let copy = conflict::copy_name(source, source.is_dir(), &taken).unwrap();
+        names.push(copy.file_name().unwrap().to_owned());
+        taken.push(copy);
+    }
+    Job {
+        kind: Kind::Copy,
+        sources: sources.iter().map(|source| source.to_path_buf()).collect(),
+        destination: folder,
+        names,
+    }
+}
+
+#[test]
+fn duplicate_copies_into_the_same_folder_under_copy_names() {
+    let scene = scene();
+    let project = scene.from.join("პროექტი");
+    fs::create_dir(&project).unwrap();
+    write(&project.join("ა.txt"), 3);
+    let drawing = scene.from.join("ნახაზი.dwg");
+    write(&drawing, 5);
+    write(&scene.from.join("ნახაზი (copy).dwg"), 1);
+
+    let job = duplicate(&[&project, &drawing]);
+    let summary = run_with(&job, COPYING, &Control::new(), &keep, &mut |event| {
+        assert!(!matches!(event, Event::Conflict(_)), "the names are free");
+    })
+    .unwrap();
+    assert_eq!(summary.status, Status::Done);
+    assert_eq!(summary.failed, []);
+    assert_eq!((summary.files, summary.folders), (2, 1));
+    assert_eq!(
+        names(&scene.from),
+        [
+            "ა.txt",
+            "ა.txt",
+            "ნახაზი (copy 2).dwg",
+            "ნახაზი (copy).dwg",
+            "ნახაზი.dwg",
+            "პროექტი",
+            "პროექტი (copy)",
+        ]
+    );
+    assert_eq!(
+        fs::metadata(scene.from.join("ნახაზი (copy 2).dwg"))
+            .unwrap()
+            .len(),
+        5
+    );
+}
+
+#[test]
+fn a_resumed_duplicate_fills_the_copy_it_began() {
+    let scene = scene();
+    let project = scene.from.join("project");
+    fs::create_dir(&project).unwrap();
+    write(&project.join("a.txt"), 1);
+    write(&project.join("b.txt"), 2);
+    let job = duplicate(&[&project]);
+    // The Jerry before made the copy's folder and a.txt in it, then stopped.
+    let copy = scene.from.join("project (copy)");
+    fs::create_dir(&copy).unwrap();
+    fs::copy(project.join("a.txt"), copy.join("a.txt")).unwrap();
+
+    let resume = Resume {
+        writing: Some((project.join("a.txt"), copy.join("a.txt"))),
+    };
+    let (summary, written, taken) = resume_it(&job, &resume, &Control::new());
+    assert_eq!(summary.status, Status::Done);
+    assert_eq!(written, ["b.txt"], "a.txt is there");
+    assert_eq!(taken, Vec::<String>::new());
+    assert_eq!(names(&copy), ["a.txt", "b.txt"]);
+    assert!(
+        !scene.from.join("project (copy 2)").exists(),
+        "not a second copy"
+    );
+}
+
 #[test]
 fn a_resumed_copy_writes_only_what_is_not_there() {
     let scene = scene();
@@ -600,6 +684,7 @@ fn a_resumed_copy_writes_only_what_is_not_there() {
         kind: Kind::Copy,
         sources: vec![project.clone()],
         destination: scene.to.clone(),
+        names: Vec::new(),
     };
     let resume = Resume {
         writing: Some((project.join("b.txt"), copied.join("b.txt"))),
@@ -648,6 +733,7 @@ fn a_resumed_move_removes_only_the_source_it_was_writing() {
         kind: Kind::Move,
         sources: vec![project.clone(), other],
         destination: scene.to.clone(),
+        names: Vec::new(),
     };
     let resume = Resume {
         writing: Some((project.join("b.txt"), moved.join("b.txt"))),
@@ -707,6 +793,7 @@ fn a_cancelled_resume_leaves_the_folder_that_was_there() {
         kind: Kind::Copy,
         sources: vec![project],
         destination: scene.to.clone(),
+        names: Vec::new(),
     };
     let control = Control::new();
     let summary = resume_with(
@@ -873,6 +960,7 @@ fn a_resumed_copy_counts_its_file_under_a_kept_name_as_done() {
         kind: Kind::Copy,
         sources: vec![source],
         destination: scene.to.clone(),
+        names: Vec::new(),
     };
 
     let (summary, written, taken) = resume_it(&job, &Resume::default(), &Control::new());

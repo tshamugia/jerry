@@ -36,6 +36,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("storage/migrations/0002-network-places.sql")),
     M::up(include_str!("storage/migrations/0003-transfer-journal.sql")),
     M::up(include_str!("storage/migrations/0004-search-history.sql")),
+    M::up(include_str!("storage/migrations/0005-transfer-names.sql")),
 ];
 
 /// The schema version this Jerry writes.

@@ -128,6 +128,7 @@ macro_rules! commands {
             search::search_history_add,
             search::search_history_remove,
             transfers::transfer_enqueue,
+            transfers::transfer_duplicate,
             transfers::transfer_control,
             transfers::transfer_reorder,
             transfers::transfer_retry_failed,
