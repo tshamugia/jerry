@@ -28,6 +28,7 @@ import { ContextMenu, openContextMenuAt } from "../../ui/ContextMenu";
 import { useCutRows } from "../clipboard/clipboard";
 import { openItems } from "../navigation/open";
 import { nothingFocused } from "../navigation/panes";
+import { sizeCellOf, useListingSizes } from "../properties/sizes";
 import { beginRename, cancelRename, useRename } from "../rename/rename";
 import { selectionOf } from "../selection/commands";
 import {
@@ -95,6 +96,7 @@ export const FileList = memo(function FileList({ tab, pane }: { tab: Tab; pane: 
   const selected = useFolder(folder, (state) => state.selected);
   const focused = useFolder(folder, (state) => state.focused);
   const cutRows = useCutRows(listing, status === "ready");
+  const calculated = useListingSizes(listing);
   const activePane = useWindow((state) => state.activePane === pane);
   const showExtensions = useSetting("showExtensions") ?? true;
   const foldersFirst = useSetting("foldersFirst") ?? true;
@@ -436,6 +438,8 @@ export const FileList = memo(function FileList({ tab, pane }: { tab: Tab; pane: 
                 const key = entries.iconKeys[id] ?? IconKey.file;
                 const modified = entries.modified[id] ?? 0;
                 const location = entries.location(id);
+                const counted = calculated?.get(id);
+                const sizeCell = counted && sizeCellOf(counted);
                 return (
                   <FileRow
                     key={id}
@@ -452,6 +456,8 @@ export const FileList = memo(function FileList({ tab, pane }: { tab: Tab; pane: 
                         : locationText(location, root)
                     }
                     size={entries.sizes[id] ?? 0}
+                    calculatedSize={sizeCell ? sizeCell.text : undefined}
+                    calculatedTitle={sizeCell ? sizeCell.title : undefined}
                     modified={modified}
                     created={entries.created[id] ?? 0}
                     attributes={entries.attributes[id] ?? 0}

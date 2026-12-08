@@ -7,6 +7,7 @@ import { DevPanel } from "../features/dev/DevPanel";
 import { PaneList } from "../features/file-list/PaneList";
 import { OpenManyDialog } from "../features/navigation/OpenManyDialog";
 import { ShellDialog } from "../features/navigation/ShellDialog";
+import { PropertiesDialog } from "../features/properties/PropertiesDialog";
 import { RenameDialogs } from "../features/rename/RenameDialogs";
 import { SearchDialog } from "../features/search/SearchDialog";
 import { SelectByPattern } from "../features/selection/SelectByPattern";
@@ -54,6 +55,7 @@ export function App() {
       <SearchDialog />
       <OpenManyDialog />
       <DeleteDialog />
+      <PropertiesDialog />
       <ConflictDialog />
       <RenameDialogs />
       <Toasts>
