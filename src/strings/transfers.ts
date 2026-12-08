@@ -5,6 +5,27 @@ import { sizeText } from "./errors";
 
 const integer = new Intl.NumberFormat("en-US");
 
+/**
+ * Windows' notification as a transfer ends or stops while Jerry isn't in front (#62). One with
+ * failed items, or that couldn't start, says what the panel's summary says.
+ */
+const notification = {
+  /** "Copy finished", "Move finished". */
+  finished: (kind: TransferKind) => (kind === "copy" ? "Copy finished" : "Move finished"),
+  /** Under it: "211 files copied to Archive", "1 folder moved to Archive", "Nothing copied to Archive". */
+  done: (kind: TransferKind, files: number, folders: number, destination: string) => {
+    if (files > 0) {
+      return `${integer.format(files)} ${files === 1 ? "file" : "files"} ${past(kind)} to ${destination}`;
+    }
+    if (folders > 0) {
+      return `${integer.format(folders)} ${folders === 1 ? "folder" : "folders"} ${past(kind)} to ${destination}`;
+    }
+    return `Nothing ${past(kind)} to ${destination}`;
+  },
+  /** A job that stopped on an error and waits for the drive: "Copy stopped", with the error under it. */
+  stopped: (kind: TransferKind) => (kind === "copy" ? "Copy stopped" : "Move stopped"),
+};
+
 /** The conflict window (#51): a name a copy or move writes is taken. */
 const conflict = {
   /** The window's title. */
@@ -169,4 +190,5 @@ export const transferStrings = {
   more: (count: number) => `and ${integer.format(count)} more`,
   resume: "Resume",
   discard: "Discard",
+  notification,
 };

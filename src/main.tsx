@@ -9,6 +9,7 @@ import { restoreSession } from "./features/session/restore";
 import { saveSession } from "./features/session/save";
 import { syncFavorites } from "./features/sidebar/favorites";
 import { syncSidebar } from "./features/sidebar/store";
+import { syncTransferNotifications } from "./features/transfers/notify";
 import { syncAppearance } from "./stores/appearance";
 import { loadKeymap } from "./stores/keymap";
 import { syncSettings } from "./stores/settings";
@@ -38,6 +39,8 @@ syncSidebar();
 syncFavorites();
 syncUpdates();
 syncTransfers();
+// Windows' notifications as transfers end or stop while Jerry isn't in front (#62).
+syncTransferNotifications();
 void loadKeymap();
 createRoot(root).render(
   <StrictMode>

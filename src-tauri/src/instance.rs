@@ -40,6 +40,10 @@ use crate::window::MAIN;
 /// The argument that starts Jerry hidden (autostart, #85).
 pub const BACKGROUND: &str = "--background";
 
+/// What COM adds when it starts Jerry as the server of its notification activator, before a
+/// click on a notification reaches it (`jerry_win::toast`).
+const EMBEDDING: &str = "-Embedding";
+
 /// What a start asks for: `jerry.exe [--background] [path…]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Launch {
@@ -57,6 +61,9 @@ impl Launch {
         for arg in args.into_iter().skip(1) {
             if arg.eq_ignore_ascii_case(BACKGROUND) {
                 launch.background = true;
+            } else if arg.eq_ignore_ascii_case(EMBEDDING) || arg.eq_ignore_ascii_case("/Embedding")
+            {
+                // A click on a notification of an earlier run: a plain start (#62).
             } else if arg.starts_with("--") {
                 tracing::warn!(arg, "ignoring an unknown argument");
             } else if !arg.trim().is_empty() {
@@ -267,16 +274,45 @@ fn open(app: &AppHandle, label: &str, paths: Vec<String>, from: PathBuf) {
         .await;
         // A panic is logged by the job.
         let Ok(opens) = resolved else { return };
-        app.state::<Instance>()
-            .windows()
-            .pending
-            .entry(label)
-            .or_default()
-            .extend(opens);
-        if let Err(error) = LaunchOpened.emit(&app) {
-            tracing::error!(%error, "can't send launch:opened");
-        }
+        leave(&app, label, opens);
     });
+}
+
+/// Opens `folder`, an exact path, in a new tab of the last active window, brought to the front:
+/// a click on Windows' notification about a transfer (#62).
+pub fn open_folder(app: &AppHandle, folder: &Path) {
+    let Some(window) = target(app) else {
+        tracing::error!("no window to open a transfer's destination in");
+        return;
+    };
+    bring_to_front(app, &window);
+    let open = LaunchOpen::Folder {
+        folder: app.state::<Listings>().folder_token(folder),
+        select: None,
+    };
+    leave(app, window.label().to_owned(), vec![open]);
+}
+
+/// Brings the last active window to the front: a click on a notification Jerry no longer knows
+/// (one of an earlier run, #62).
+pub fn come_forward(app: &AppHandle) {
+    match target(app) {
+        Some(window) => bring_to_front(app, &window),
+        None => tracing::error!("no window to bring to the front"),
+    }
+}
+
+/// Leaves `opens` for window `label`'s page, and tells the pages.
+fn leave(app: &AppHandle, label: String, opens: Vec<LaunchOpen>) {
+    app.state::<Instance>()
+        .windows()
+        .pending
+        .entry(label)
+        .or_default()
+        .extend(opens);
+    if let Err(error) = LaunchOpened.emit(app) {
+        tracing::error!(%error, "can't send launch:opened");
+    }
 }
 
 /// What each of `paths` opens, as the address bar reads them, relative to `from`.
@@ -406,6 +442,12 @@ mod tests {
                 paths: vec![]
             }
         );
+    }
+
+    #[test]
+    fn a_start_for_a_notification_click_opens_nothing_of_its_own() {
+        assert_eq!(Launch::parse(args(&["-Embedding"])), Launch::default());
+        assert_eq!(Launch::parse(args(&["/embedding"])), Launch::default());
     }
 
     #[test]
