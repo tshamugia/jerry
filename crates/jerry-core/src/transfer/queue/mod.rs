@@ -844,6 +844,13 @@ impl Queue {
             self.0.changed(&mut state);
         }
     }
+
+    /// The exact folder job `id` goes into, while it is listed: for Windows' notification as
+    /// it ends, whose click opens it (#62). The UI only ever has its display text.
+    pub fn destination(&self, id: u32) -> Option<PathBuf> {
+        let mut state = self.0.lock();
+        Some(state.find(id)?.job.destination.clone())
+    }
 }
 
 /// A job that [`Queue::control`] ended: what to tell the UI, and to write down after the lock.

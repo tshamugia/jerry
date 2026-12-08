@@ -5,7 +5,8 @@
 //! This is the only crate that touches Shell, COM or OLE. OLE, clipboard, drag & drop and the
 //! native context menu run on the main STA thread; other Shell calls run on the Shell pool with
 //! timeouts, except opening files in their programs, which can take seconds and gets a thread of
-//! its own ([`open`]).
+//! its own ([`open`]), and Windows' notifications, which live on a thread of their own in the MTA
+//! ([`toast`]).
 
 pub mod appearance;
 pub mod clipboard;
@@ -23,6 +24,7 @@ pub mod recycle;
 pub mod shell_pool;
 pub mod thumbnails;
 pub mod title_bar;
+pub mod toast;
 mod wic;
 
 use windows::Wdk::System::SystemServices::RtlGetVersion;
