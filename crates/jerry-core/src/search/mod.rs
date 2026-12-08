@@ -31,6 +31,7 @@ use std::sync::atomic::AtomicBool;
 
 pub use query::{DateRange, FileType, SearchItems, SearchQuery, SizeRange};
 pub use saved::{DateFilter, SavedSearch};
+pub(crate) use walk::{in_scope, is_link, join, read_folder};
 
 use crate::error::JerryError;
 use crate::listing::Entries;

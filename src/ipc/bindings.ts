@@ -184,6 +184,25 @@ export const commands = {
 	 */
 	rename: (listing: number, entry: number, name: string) => typedError<null, JerryError>(__TAURI_INVOKE("rename", { listing, entry, name })),
 	/**
+	 *  What Properties shows of `entries` of listing `listing`, read from the file system now (a
+	 *  cloud-only file isn't opened). Entries that are gone are left out; `NotFound` when all are.
+	 */
+	propertiesRead: (listing: number, entries: number[]) => typedError<EntryDetails[], JerryError>(__TAURI_INVOKE("properties_read", { listing, entries })),
+	/**
+	 *  Calculate size: what each of `entries` of listing `listing` holds, through every subfolder but
+	 *  not through links, on the search's walker. Sends every entry's count so far to `on_progress`
+	 *  at most ten times a second, and returns the counts once all are read. `job` is the UI's number
+	 *  for it: `calculate_size_cancel` with the same listing and job stops it with `Cancelled`.
+	 */
+	calculateSize: (listing: number, job: number, entries: number[], onProgress: Channel<EntrySize[]>) => typedError<EntrySize[], JerryError>(__TAURI_INVOKE("calculate_size", { listing, job, entries, onProgress })),
+	/**  Stops the size calculation `job` of listing `listing`, if it runs. */
+	calculateSizeCancel: (listing: number, job: number) => __TAURI_INVOKE<void>("calculate_size_cancel", { listing, job }),
+	/**
+	 *  Turns Read-only and Hidden on or off for exactly `entries` of listing `listing`, as `change`
+	 *  says: not what a folder holds, and a folder's Read-only never (`jerry_core::attributes`).
+	 */
+	attributesSet: (listing: number, entries: number[], change: AttributeChange) => typedError<AttributesOutcome, JerryError>(__TAURI_INVOKE("attributes_set", { listing, entries, change })),
+	/**
 	 *  Searches `within` for `query`, for tab `tab` in place of what it showed, and returns at once,
 	 *  before anything is read, with the results' id and the folder searched. Results, progress and
 	 *  the end come through `on_message` as binary messages (decoded by `src/ipc/search.ts`), sorted
@@ -449,6 +468,25 @@ export type Appearance = {
 /**  Sent to every window when the Windows accent changes or Mica stops working. */
 export type AppearanceChanged = Appearance;
 
+/**  Read-only and Hidden to turn on (`true`) or off (`false`); `None` leaves one as it is. */
+export type AttributeChange = {
+	/**  Files only: a folder's Read-only attribute stays as it is. */
+	readOnly: boolean | null,
+	hidden: boolean | null,
+};
+
+/**  An entry `attributes_set` couldn't change. */
+export type AttributesFailure = {
+	entry: number,
+	error: JerryError,
+};
+
+/**  What `attributes_set` did, entry by entry. Entries that already were as asked are in neither. */
+export type AttributesOutcome = {
+	changed: EntryAttributes[],
+	failed: AttributesFailure[],
+};
+
 /**  One of the three window buttons. */
 export type CaptionButton = "minimize" | "maximize" | "close";
 
@@ -649,6 +687,34 @@ export type EjectCheck = {
 	transfers: number,
 };
 
+/**  An entry whose attributes `attributes_set` changed, with the ones it has now. */
+export type EntryAttributes = {
+	entry: number,
+	attributes: number,
+};
+
+/**  An entry as Properties shows it, read when asked. */
+export type EntryDetails = {
+	entry: number,
+	/**  The full path, as text (without the `\\?\` prefix). */
+	path: string,
+	/**  `FILE_ATTRIBUTE_*`. */
+	attributes: number,
+	/**  In bytes; 0 for a folder. */
+	size: number,
+	/**  ms since the Unix epoch, as the listing sends times. */
+	created: number,
+	modified: number,
+};
+
+/**  What an entry holds, so far or in the end. */
+export type EntrySize = {
+	entry: number,
+	size: Size,
+	/**  Why the entry itself couldn't be read; its size is nothing then. */
+	error: JerryError | null,
+};
+
 /**  What went wrong, with the parameters the UI needs to explain it. */
 export type ErrorCode = 
 /**  Windows refused access: permissions, or a write-protected device. */
@@ -739,7 +805,7 @@ export type FolderSave = {
 
 /**  The view, sort and columns a folder shows with. */
 export type FolderView = {
-	/**  Details, List or Grid. v0.1 has only Details (List and Grid come in v0.3). */
+	/**  Details, List or Grid. */
 	view: View,
 	sort: Sort,
 	columns: ColumnLayout,
@@ -1103,6 +1169,24 @@ export type SidebarPlace = {
 	place: PlaceName,
 	path: string,
 	name: string | null,
+};
+
+/**
+ *  What an item holds: for a folder everything in it, through every subfolder but not through
+ *  links; for a file the file itself.
+ */
+export type Size = {
+	/**  The files' size, in bytes. */
+	bytes: number,
+	/**  Files, links to files included. */
+	files: number,
+	/**  Folders inside, links to folders included; not the folder itself. */
+	folders: number,
+	/**
+	 *  Folders inside that couldn't be read (no permission, gone meanwhile): what they hold
+	 *  isn't counted, so the size is at least this.
+	 */
+	skipped: number,
 };
 
 /**  Bytes, both ends included. A missing end is open. */

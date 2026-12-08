@@ -614,3 +614,151 @@ test("dragging a column's edge resizes it, the same in the header and the rows",
     "w-(--col-type)",
   );
 });
+
+const listbox = () => screen.getByRole("listbox", { name: "Left pane files" });
+const options = () => within(listbox()).getAllByRole("option");
+const optionNames = () => options().map((option) => option.textContent);
+const selectedOptions = () =>
+  options()
+    .filter((option) => option.getAttribute("aria-selected") === "true")
+    .map((option) => option.textContent);
+const press = (code: string, init: { shiftKey?: boolean } = {}) =>
+  fireEvent.keyDown(listbox(), { code, key: code, ...init });
+/** The element the items are placed in: a press there is on no item. */
+const itemsArea = () => options()[0]?.parentElement as HTMLElement;
+
+/** The list's room, for one test: Grid's columns follow its width, List's rows its height. */
+const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+function room(width: number, height = 600) {
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get: () => width,
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get: () => height,
+  });
+}
+afterEach(() => {
+  if (clientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidth);
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get: () => 600,
+  });
+});
+
+test("Grid shows the files as cells, as many to a line as fit, a thumbnail over each name", async () => {
+  room(500);
+  await listed(WORK, [1, 0, 2, 3], { defaultView: "grid" });
+  expect(screen.queryByRole("grid")).toBeNull();
+  expect(listbox()).toHaveAttribute("aria-multiselectable", "true");
+  expect(optionNames()).toEqual(["Plot", "ELV-001 LAN Layout GF.dwg", "გეგმა.ნახ"]);
+
+  // 500 px holds four cells of 122 px, 4 px apart.
+  const [plot, drawing] = options() as HTMLElement[];
+  expect(plot?.style.transform).toBe("translate(0px, 0px)");
+  expect(drawing?.style.transform).toBe("translate(126px, 0px)");
+  expect(drawing?.style.width).toBe("122px");
+  expect(drawing).toHaveAttribute("aria-posinset", "2");
+  expect(drawing).toHaveAttribute("aria-setsize", "3");
+
+  // A file asks for its thumbnail, over its 64 px type icon; a folder shows its icon only.
+  const images = (option: HTMLElement | undefined) =>
+    [...(option?.querySelectorAll("img") ?? [])].map((img) => new URL(img.src).pathname);
+  expect(images(drawing)).toEqual(["/type-3-64", "/entry-1-0-92"]);
+  expect(images(plot)).toHaveLength(1);
+  expect(images(plot)[0]).toMatch(/-64$/);
+});
+
+test("in Grid ←→ step from cell to cell, ↑↓ go a line; a marquee selects a block", async () => {
+  room(500);
+  await listed(TEN, IN_ORDER, { defaultView: "grid" });
+
+  // Four cells to a line: f0-f3, f4-f7, f8-f9.
+  press("ArrowRight");
+  press("ArrowRight");
+  expect(selectedOptions()).toEqual(["f1.txt"]);
+  press("ArrowDown");
+  expect(selectedOptions()).toEqual(["f5.txt"]);
+  press("ArrowDown");
+  expect(selectedOptions()).toEqual(["f9.txt"]);
+  press("ArrowDown");
+  expect(selectedOptions()).toEqual(["f9.txt"]);
+  press("ArrowUp");
+  press("ArrowLeft");
+  press("ArrowLeft");
+  expect(selectedOptions()).toEqual(["f3.txt"]);
+  press("ArrowDown", { shiftKey: true });
+  expect(selectedOptions()).toEqual(["f3.txt", "f4.txt", "f5.txt", "f6.txt", "f7.txt"]);
+
+  // From the gap after the first column, over the 2nd and 3rd columns of the first two lines.
+  fireEvent.pointerDown(itemsArea(), { button: 0, pointerId: 1, clientX: 124, clientY: 5 });
+  expect(selectedOptions()).toEqual([]);
+  fireEvent.pointerMove(listbox(), { pointerId: 1, clientX: 300, clientY: 200 });
+  expect(selectedOptions()).toEqual(["f1.txt", "f2.txt", "f5.txt", "f6.txt"]);
+  fireEvent.pointerUp(listbox(), { pointerId: 1, clientX: 300, clientY: 200 });
+  expect(listbox().querySelector("[data-marquee]")).toBeNull();
+});
+
+test("List puts the rows in columns that go right; ↑↓ step through them, ←→ go a column", async () => {
+  // 100 px tall: three rows to a column.
+  room(500, 100);
+  await listed(TEN, IN_ORDER, { defaultView: "list" });
+  const [, second, , fourth] = options() as HTMLElement[];
+  expect(second?.style.transform).toBe("translate(0px, 30px)");
+  // As wide as the names need, at least the least width.
+  expect(fourth?.style.transform).toBe("translate(164px, 0px)");
+  expect(fourth?.style.width).toBe("160px");
+
+  press("ArrowDown");
+  press("ArrowDown");
+  press("ArrowDown");
+  press("ArrowDown");
+  expect(selectedOptions()).toEqual(["f3.txt"]);
+  press("ArrowRight");
+  press("ArrowRight");
+  expect(selectedOptions()).toEqual(["f9.txt"]);
+  // Scrolled sideways just enough: the last column at the right edge.
+  expect(listbox().scrollLeft).toBe(3 * 164 + 160 - 500);
+  press("ArrowRight");
+  expect(selectedOptions()).toEqual(["f9.txt"]);
+  press("ArrowLeft");
+  press("ArrowUp");
+  expect(selectedOptions()).toEqual(["f5.txt"]);
+  press("Home");
+  expect(listbox().scrollLeft).toBe(0);
+
+  // A marquee from the gap after the first column: rows 2 and 3 of the second column.
+  fireEvent.pointerDown(itemsArea(), { button: 0, pointerId: 1, clientX: 162, clientY: 40 });
+  fireEvent.pointerMove(listbox(), { pointerId: 1, clientX: 300, clientY: 80 });
+  expect(selectedOptions()).toEqual(["f4.txt", "f5.txt"]);
+  fireEvent.pointerUp(listbox(), { pointerId: 1, clientX: 300, clientY: 80 });
+});
+
+test("another view keeps the selection and the keyboard, and types to select there too", async () => {
+  const { folder } = await listed(TEN, IN_ORDER);
+  act(() => grid().focus());
+  key("ArrowDown");
+  key("ArrowDown");
+
+  act(() => folder.setView("list"));
+  expect(listbox()).toHaveAttribute("data-view", "list");
+  expect(document.activeElement).toBe(listbox());
+  expect(selectedOptions()).toEqual(["f1.txt"]);
+  expect(listbox()).toHaveAttribute("aria-activedescendant", options()[1]?.id);
+
+  fireEvent.keyDown(listbox(), { code: "KeyF", key: "f" });
+  fireEvent.keyDown(listbox(), { code: "Digit7", key: "7" });
+  expect(selectedOptions()).toEqual(["f7.txt"]);
+
+  act(() => folder.setView("details"));
+  expect(document.activeElement).toBe(grid());
+  expect(selectedNames()).toEqual(["f7.txt"]);
+});
+
+test("a double click on a Grid cell opens it", async () => {
+  room(500);
+  const { tab } = await listed(WORK, [1, 0, 2, 3], { defaultView: "grid" });
+  fireEvent.doubleClick(within(listbox()).getByText("Plot"));
+  await waitFor(() => expect(tab.store.getState().index).toBe(1));
+});
