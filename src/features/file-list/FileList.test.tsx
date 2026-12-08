@@ -35,7 +35,16 @@ beforeAll(() => {
 afterAll(() => {
   if (clientHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", clientHeight);
 });
+// A view or sort change is saved `REMEMBER_VIEW_MS` later. Closing each test's tabs saves it now,
+// while the test's IPC mock still answers: a save that fires after `clearMocks` fails the run.
+const tabs: Tab[] = [];
+function newTab(): Tab {
+  const tab = new Tab(7);
+  tabs.push(tab);
+  return tab;
+}
 afterEach(() => {
+  for (const tab of tabs.splice(0)) tab.close();
   useSettings.setState({ settings: undefined });
   useWindow.setState({ activePane: "left" });
 });
@@ -66,7 +75,7 @@ async function listed(
     ],
     ...options,
   });
-  const tab = new Tab(7);
+  const tab = newTab();
   render(<FileList tab={tab} pane="left" />);
   await act(() => tab.open({ kind: "path", path: String.raw`C:\Work` }));
   const { folder } = tab;
@@ -490,7 +499,7 @@ test("a folder Windows won't open says why, shows it in Explorer and offers Retr
   const core = fakeListings({
     messages: () => [errorMessage(String.raw`{"code":"AccessDenied","path":"C:\\დახურული"}`)],
   });
-  const tab = new Tab(7);
+  const tab = newTab();
   render(<FileList tab={tab} pane="left" />);
   await act(() => tab.open({ kind: "path", path: String.raw`C:\დახურული` }));
 
@@ -524,7 +533,7 @@ test("a folder that's gone offers Retry and Go back to the folder before", async
         ? [batchMessage(0, WORK), orderMessage([0, 1, 2, 3]), doneMessage(4, 1, 1)]
         : [errorMessage(String.raw`{"code":"NotFound","path":"C:\\Work\\Plot"}`)],
   });
-  const tab = new Tab(7);
+  const tab = newTab();
   render(<FileList tab={tab} pane="left" />);
   await act(() => tab.open({ kind: "path", path: String.raw`C:\Work` }));
   await act(() => tab.open({ kind: "path", path: String.raw`C:\Work\Plot` }));
@@ -542,7 +551,7 @@ test("a slow folder shows the loading bar and its first rows at once", async () 
   try {
     useSettings.setState({ settings: defaultSettings });
     const core: FakeListings = fakeListings();
-    const tab = new Tab(7);
+    const tab = newTab();
     render(<FileList tab={tab} pane="left" />);
     await act(() => tab.open({ kind: "path", path: String.raw`\\server\share` }));
     act(() => core.send(batchMessage(0, [{ name: "first.txt" }])));
