@@ -33,6 +33,7 @@ import {
   openInTerminal,
   showInExplorer,
 } from "../features/navigation/shell";
+import { togglePreview } from "../features/preview/commands";
 import { canShowProperties, showProperties } from "../features/properties/flow";
 import {
   calculateChosenSizes,
@@ -333,7 +334,14 @@ export const COMMANDS: readonly Command[] = [
     enabled: settingsLoaded,
     run: toggleSidebar,
   },
-  { id: "togglePreview", group: "view", keys: ["Alt+P"], context: "global" },
+  {
+    id: "togglePreview",
+    group: "view",
+    keys: ["Alt+P"],
+    context: "global",
+    enabled: settingsLoaded,
+    run: togglePreview,
+  },
   {
     id: "toggleDensity",
     group: "view",

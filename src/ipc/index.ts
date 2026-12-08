@@ -14,7 +14,8 @@
  *   listens; it never emits.
  * - Custom protocols: `protocolUrl("icon", key)` for an `<img src>`; icons through
  *   `entryIconUrl`, `typeIconUrl`, `driveIconUrl` and `placeIconUrl`, thumbnails through
- *   `entryThumbUrl` and `conflictThumbUrl` (shown with `ui/Thumbnail`).
+ *   `entryThumbUrl` and `conflictThumbUrl` (shown with `ui/Thumbnail`), and the file in preview
+ *   through `previewAssetUrl` (`openPreview`).
  */
 
 export type {
@@ -62,6 +63,7 @@ export type {
   PaneRestore,
   PaneSave,
   PlaceName,
+  PreviewProperties,
   RecentFolder,
   ResolvedPath,
   SavedSearch,
@@ -123,6 +125,7 @@ export {
   type OpenListing,
   openListing,
 } from "./listing";
+export { closePreview, openPreview, previewAssetUrl } from "./preview";
 export { type Protocol, protocolUrl } from "./protocol";
 export {
   decodeSearchMessage,

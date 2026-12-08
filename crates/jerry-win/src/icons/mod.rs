@@ -20,8 +20,8 @@ use std::time::Duration;
 
 use jerry_core::{ErrorCode, JerryError};
 
-pub use self::shell::Place;
 use self::shell::{Glyph, drive_glyph, file_glyph, place_glyph, type_glyph};
+pub use self::shell::{Place, is_cloud_only};
 use crate::shell_pool::ShellPool;
 
 /// Smallest and largest icon sizes served, in device pixels.

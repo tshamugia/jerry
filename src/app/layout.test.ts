@@ -51,6 +51,13 @@ describe("layoutZones", () => {
     expect(frameColumns(layoutZones(1440, design, false, false))).toBe("minmax(0, 1fr) 288px");
   });
 
+  test("a preview the user hid (Alt+P) stays hidden and leaves its room to the panes", () => {
+    const zones = layoutZones(1440, design, true, true, false);
+    expect(zones).toMatchObject({ sidebar: 232, preview: 0 });
+    expect(frameColumns(zones)).toBe("232px minmax(0, 0.5fr) 1px minmax(0, 0.5fr)");
+    expect(dragSidebar(1000, 1440, zones)).toBe(SIDEBAR_LIMITS.max);
+  });
+
   test("sizes outside the limits are clamped, and both panes keep their minimum", () => {
     const zones = layoutZones(1440, { sidebar: 5000, preview: 10, split: 0.99 });
     expect(zones.sidebar).toBe(SIDEBAR_LIMITS.max);

@@ -28,6 +28,7 @@ export const defaultSettings: Settings = {
   checkUpdates: true,
   showSidebar: true,
   sidebarWidth: 232,
+  showPreview: true,
   previewWidth: 288,
   paneSplit: 0.5,
 };

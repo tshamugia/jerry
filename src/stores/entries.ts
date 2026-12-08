@@ -7,8 +7,17 @@ import type {
   SearchDiff,
 } from "../ipc";
 
-/** The `FILE_ATTRIBUTE_*` flags the file list reads. */
-export const Attribute = { hidden: 0x2, system: 0x4, directory: 0x10 } as const;
+/** The `FILE_ATTRIBUTE_*` flags the UI reads. */
+export const Attribute = {
+  hidden: 0x2,
+  system: 0x4,
+  directory: 0x10,
+  /**
+   * A file whose content isn't on this device (OneDrive's online-only files): `OFFLINE`,
+   * `RECALL_ON_OPEN` or `RECALL_ON_DATA_ACCESS`, as the core has it (`icons::keys::CLOUD_ONLY`).
+   */
+  cloudOnly: 0x1000 | 0x4_0000 | 0x40_0000,
+} as const;
 
 /** Entries ids are given for, before the columns grow. */
 const MIN_CAPACITY = 1024;
@@ -93,6 +102,11 @@ export class FolderEntries {
   /** Hidden or system: shown, dimmed, only with "Show hidden and system files" on. */
   isHidden(id: number): boolean {
     return ((this.attributes[id] ?? 0) & (Attribute.hidden | Attribute.system)) !== 0;
+  }
+
+  /** Only in the cloud: reading its content would download it. */
+  isCloudOnly(id: number): boolean {
+    return ((this.attributes[id] ?? 0) & Attribute.cloudOnly) !== 0;
   }
 
   private putFolders(from: ResultFolders, firstId: number, count: number): void {

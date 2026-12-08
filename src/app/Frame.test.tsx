@@ -1,6 +1,6 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import type { Settings } from "../ipc";
 import { fakeListings } from "../ipc/listing.testing";
 import { useSettings } from "../stores/settings";
@@ -17,6 +17,12 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 };
+
+// The preview panel is `lazy`: load its code here, so a test waits only for React to show it,
+// not for its first import, which can take seconds on a busy machine.
+beforeAll(async () => {
+  await import("../features/preview/PreviewPanel");
+});
 
 beforeEach(() => {
   calls = [];
@@ -87,6 +93,13 @@ test("a narrow window hides the preview, then the sidebar", () => {
 
   resizeTo(1440);
   expect(screen.getByRole("complementary", { name: "Preview" })).toBeInTheDocument();
+});
+
+test("a preview the user hid (Alt+P) leaves its room to the panes", () => {
+  render(<Frame settings={{ ...defaultSettings, showPreview: false }} />);
+  expect(screen.queryByRole("complementary", { name: "Preview" })).toBeNull();
+  expect(screen.queryByRole("separator", { name: "Resize preview" })).toBeNull();
+  expect(columns()).toBe("232px minmax(0, 0.5fr) 1px minmax(0, 0.5fr)");
 });
 
 test("dragging an edge resizes the zone and the drop saves it", () => {
@@ -233,7 +246,7 @@ test("the view switch shows the tab's view and switches it; before a tab, the de
   useSettings.setState({ settings: undefined });
 });
 
-test("each pane shows its own content, and the preview zone its own", () => {
+test("each pane shows its own content, and the preview zone its own", async () => {
   render(
     <Frame
       settings={defaultSettings}
@@ -245,5 +258,8 @@ test("each pane shows its own content, and the preview zone its own", () => {
   const pane = (name: RegExp) => screen.getByRole("region", { name });
   expect(pane(/^Left pane/)).toHaveTextContent("left list");
   expect(pane(/^Right pane/)).toHaveTextContent("right list");
-  expect(screen.getByRole("complementary", { name: "Preview" })).toHaveTextContent("dev panel");
+  // The preview panel loads on its own; dev builds put the dev panel at its foot.
+  const preview = screen.getByRole("complementary", { name: "Preview" });
+  expect(await within(preview).findByText("dev panel")).toBeInTheDocument();
+  expect(preview).toHaveTextContent("Select a file to preview");
 });

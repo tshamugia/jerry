@@ -5,6 +5,7 @@ import { clipboardStrings } from "./clipboard";
 import { copyingStrings } from "./copying";
 import { deleteStrings } from "./delete";
 import { errorStrings } from "./errors";
+import { previewStrings } from "./preview";
 import { propertiesStrings } from "./properties";
 import { renameStrings } from "./rename";
 import { searchStrings } from "./search";
@@ -285,6 +286,8 @@ export const strings = {
   errors: errorStrings,
   /** Deep search (Ctrl+Shift+F) and its results tabs. */
   search: searchStrings,
+  /** The preview panel (Alt+P). */
+  preview: previewStrings,
   /** Select by pattern (Ctrl+Shift+A). */
   selectByPattern: {
     title: "Select by pattern",

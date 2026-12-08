@@ -42,8 +42,8 @@ jerry/
   crates/
     jerry-core/         listing, sorting, watcher, transfers, undo, search, rename, ZIP, storage.
                         Plain Win32 file APIs allowed; no COM, no Tauri, no UI. Tested on temp folders.
-    jerry-win/          the only place for Shell/COM/OLE: icons, thumbnails, Recycle Bin, clipboard,
-                        drag & drop, context menu, opening files, OneDrive, drives, registry, toast
+    jerry-win/          the only place for Shell/COM/OLE: icons, thumbnails, Shell properties, Recycle Bin,
+                        clipboard, drag & drop, context menu, opening files, OneDrive, drives, registry, toast
   design/               UI spec, tokens.css, design canvas snapshot
   docs/                 PRD, Tech PRD, assets/, adr/, checklists/ (manual test checklists per phase)
   .github/              CI (workflows/ci.yml: what `pnpm check` runs + bindings check, windows-latest),

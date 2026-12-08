@@ -223,6 +223,22 @@ export const commands = {
 	/**  Takes `search` out of the search history. */
 	searchHistoryRemove: (search: SavedSearch) => typedError<null, JerryError>(__TAURI_INVOKE("search_history_remove", { search })),
 	/**
+	 *  Makes entry `entry` of listing `listing` this window's preview, in place of the one before.
+	 *  Its asset token (`http://asset.localhost/<token>`), or none for a folder or a file the listing
+	 *  has as cloud-only: then the asset protocol serves this window nothing. `NotFound` for an
+	 *  entry or listing that is gone, and the window previews nothing.
+	 */
+	previewOpen: (listing: number, entry: number) => typedError<number | null, JerryError>(__TAURI_INVOKE("preview_open", { listing, entry })),
+	/**  This window previews nothing: the asset protocol serves it nothing. */
+	previewClose: () => __TAURI_INVOKE<void>("preview_close"),
+	/**
+	 *  The Shell properties of entry `entry` of listing `listing`, read on their Shell pool with a
+	 *  timeout (`jerry_win::properties`); a cloud-only file's without opening it. `NotFound` for an
+	 *  entry or listing that is gone or a path too long for the Shell, `ERROR_TIMEOUT` (as `Os`)
+	 *  for a hung property handler.
+	 */
+	previewProperties: (listing: number, entry: number) => typedError<PreviewProperties, JerryError>(__TAURI_INVOKE("preview_properties", { listing, entry })),
+	/**
 	 *  Copies or moves `entries` of listing `listing` into `destination`, at the end of the queue,
 	 *  and returns the job's id. Entries the listing no longer has are left out; with none left it
 	 *  fails with `NotFound`. A move of a system folder needs `system`, the user's confirmation
@@ -1003,6 +1019,25 @@ export type PaneSide = "left" | "right";
 /**  The standard places, as `icon://` names them. */
 export type PlaceName = "desktop" | "downloads" | "documents" | "pictures" | "onedrive";
 
+/**
+ *  What the preview panel shows of a file's Shell properties; each is missing where Windows has
+ *  none.
+ */
+export type PreviewProperties = {
+	/**  Windows' name for the file's type, as Explorer's Type column says it ("PDF Document"). */
+	typeText: string | null,
+	/**  An image's or a video's size in pixels. */
+	width: number | null,
+	height: number | null,
+	/**  A document's page count. */
+	pages: number | null,
+	/**  A document's title and authors. */
+	title: string | null,
+	authors: string[],
+	/**  The file's own Windows Tags, read only. */
+	tags: string[],
+};
+
 /**  A recently opened folder: its path as display text, and its name. */
 export type RecentFolder = {
 	path: string,
@@ -1163,6 +1198,8 @@ export type Settings = {
 	showSidebar: boolean,
 	/**  Sidebar width, in CSS pixels (drag its edge). */
 	sidebarWidth: number,
+	/**  Show the preview panel (Alt+P). */
+	showPreview: boolean,
 	/**  Preview panel width, in CSS pixels (drag its edge). */
 	previewWidth: number,
 	/**  The left pane's share of the two panes' width, 0 to 1 (drag the divider). */

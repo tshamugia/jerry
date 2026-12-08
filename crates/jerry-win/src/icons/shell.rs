@@ -399,7 +399,9 @@ fn is_local_and_present(file: &[u16]) -> bool {
     !attributes_are_cloud_only(&path)
 }
 
-pub(crate) fn is_cloud_only(path: &Path) -> bool {
+/// Whether the file at `path` is cloud-only now (OneDrive "online only"): reading its content
+/// would download it. Reads its attributes, which never downloads.
+pub fn is_cloud_only(path: &Path) -> bool {
     let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     wide.push(0);
     attributes_are_cloud_only(&wide)
