@@ -1,10 +1,12 @@
 //! Jerry's Tauri shell: windows, IPC commands, events and protocols. Thin glue only: file work
 //! lives in `jerry-core`, Shell and COM work in `jerry-win`.
 
+pub mod asset;
 pub mod clipboard;
 pub mod delete;
 #[cfg(debug_assertions)]
 mod dev;
+pub mod drag;
 pub mod drives;
 pub mod favorites;
 pub mod icons;
@@ -14,11 +16,19 @@ pub mod jobs;
 pub mod listing;
 pub mod logging;
 pub mod navigation;
+pub mod preview;
+pub mod properties;
 pub mod rename;
+pub mod results;
+pub mod search;
 pub mod session;
 pub mod shell;
 pub mod storage;
+pub mod taskbar;
+pub mod thumbnails;
 pub mod title_bar;
+pub mod toast;
+pub mod transfers;
 pub mod updates;
 pub mod views;
 pub mod window;
@@ -94,6 +104,7 @@ macro_rules! commands {
             navigation::folder_subfolders,
             shell::open_entries,
             shell::show_in_explorer,
+            shell::listing_show_in_explorer,
             shell::open_terminal,
             shell::folder_copy_path,
             clipboard::clipboard_copy,
@@ -101,6 +112,8 @@ macro_rules! commands {
             clipboard::clipboard_copy_text,
             clipboard::clipboard_cut_entries,
             clipboard::clipboard_has_files,
+            drag::drag_threshold,
+            drag::drag_start,
             delete::delete_check,
             delete::delete_measure,
             delete::delete_measure_cancel,
@@ -108,8 +121,29 @@ macro_rules! commands {
             delete::delete_permanently,
             rename::create_folder,
             rename::rename,
+            properties::properties_read,
+            properties::calculate_size,
+            properties::calculate_size_cancel,
+            properties::attributes_set,
+            search::search_start,
+            search::search_cancel,
+            search::search_history_list,
+            search::search_history_add,
+            search::search_history_remove,
+            preview::preview_open,
+            preview::preview_close,
+            preview::preview_properties,
+            transfers::transfer_enqueue,
+            transfers::transfer_duplicate,
+            transfers::transfer_control,
+            transfers::transfer_reorder,
+            transfers::transfer_retry_failed,
+            transfers::transfer_show_failure,
+            transfers::transfer_list,
+            transfers::conflict_resolve,
             drives::drives_list,
             drives::folder_space,
+            drives::eject_check,
             drives::eject,
             drives::sidebar_places,
             drives::network_places_list,
@@ -139,6 +173,7 @@ macro_rules! commands {
             window::appearance_get,
             updates::update_offer,
             updates::update_install,
+            toast::transfer_toast,
             $($dev)*
         ]
     };
@@ -170,7 +205,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             favorites::FavoritesChanged,
             favorites::RecentFoldersChanged,
             instance::LaunchOpened,
-            updates::UpdateChanged
+            updates::UpdateChanged,
+            transfers::TransfersChanged,
+            transfers::TransfersProgressed,
+            transfers::TransferFinished
         ])
         // One TypeScript type per Rust type. With serde phases a `Channel<T>` argument got T's
         // deserialize shape (`T_Deserialize`), though Rust only ever serializes T.
@@ -228,6 +266,11 @@ pub fn run() -> tauri::Result<()> {
     if handing_off {
         tracing::info!("Jerry runs already; handing this start over");
     }
+    // Before any window: the taskbar counts Jerry's windows as its Start menu shortcut's, and
+    // Windows' notifications go by the same AUMID (#62).
+    if let Err(error) = jerry_win::toast::set_app_id(&context.config().identifier) {
+        tracing::error!(%error, "can't give Jerry its AUMID");
+    }
     // Before the Shell pool starts: this thread must be the process's main STA, not a pool worker
     // (`enter_sta` says why).
     if let Err(error) = jerry_win::main_thread::enter_sta() {
@@ -249,8 +292,16 @@ pub fn run() -> tauri::Result<()> {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(instance::Instance::new(&launch))
         .manage(delete::Deleting::default())
+        .manage(search::Searches::default())
+        .manage(properties::Sizing::default())
+        .manage(properties::AttributeChanges::default())
         .manage(updates::Updates::default())
+        .manage(jerry_win::thumbnails::Thumbnails::new())
+        .manage(jerry_win::properties::Properties::new())
+        .manage(preview::Previews::default())
         .register_asynchronous_uri_scheme_protocol(icons::SCHEME, icons::protocol)
+        .register_asynchronous_uri_scheme_protocol(thumbnails::SCHEME, thumbnails::protocol)
+        .register_asynchronous_uri_scheme_protocol(asset::SCHEME, asset::protocol)
         .invoke_handler(builder.invoke_handler())
         .on_window_event(|window, event| match event {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == window::MAIN => {
@@ -260,7 +311,10 @@ pub fn run() -> tauri::Result<()> {
             }
             WindowEvent::CloseRequested { api, .. } => instance::close_requested(window, api),
             WindowEvent::Focused(true) => instance::focused(window),
-            WindowEvent::Destroyed => instance::destroyed(window),
+            WindowEvent::Destroyed => {
+                instance::destroyed(window);
+                window.state::<preview::Previews>().close(window.label());
+            }
             _ => {}
         })
         .setup(move |app| {
@@ -285,6 +339,10 @@ pub fn run() -> tauri::Result<()> {
             }
             clipboard::watch(app.handle());
             app.manage(drives::Drives::start(app.handle()));
+            // Before the queue, which tells them about the jobs from its start (#62).
+            app.manage(taskbar::Taskbar::start(app.handle()));
+            app.manage(toast::Toasts::new(app.handle()));
+            app.manage(transfers::Transfers::start(app.handle(), &db));
             recent.attach(app.handle());
 
             // The window gets its theme and Mica at creation, so it needs the settings now, and

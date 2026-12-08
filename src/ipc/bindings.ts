@@ -41,9 +41,9 @@ export const commands = {
 	 */
 	listingSort: (id: number, sort: Sort) => typedError<null, JerryError>(__TAURI_INVOKE("listing_sort", { id, sort })),
 	/**
-	 *  Stops listing `id` if it still runs and forgets it: no message follows, and the folder's
-	 *  watcher stops unless another tab has the folder open. Closing a listing that is already
-	 *  closed does nothing.
+	 *  Stops listing or search results `id` if it still runs and forgets it: no message follows, and
+	 *  a folder's watcher stops unless another tab has the folder open. Closing a listing that is
+	 *  already closed does nothing.
 	 */
 	listingClose: (id: number) => __TAURI_INVOKE<void>("listing_close", { id }),
 	/**
@@ -75,12 +75,21 @@ export const commands = {
 	openEntries: (listing: number, entries: number[]) => typedError<null, JerryError>(__TAURI_INVOKE("open_entries", { listing, entries })),
 	/**
 	 *  Shows entries `entries` of listing `listing` selected in an Explorer window on the listing's
-	 *  folder: the context menu's "Show in Explorer". Waits for Explorer to take it, at most a few
-	 *  seconds. `NotFound` for an entry or listing that is gone.
+	 *  folder: the context menu's "Show in Explorer". Search results from several folders get a
+	 *  window per folder. Waits for Explorer to take each, at most a few seconds. `NotFound` for an
+	 *  entry or listing that is gone.
 	 */
 	showInExplorer: (listing: number, entries: number[]) => typedError<null, JerryError>(__TAURI_INVOKE("show_in_explorer", { listing, entries })),
 	/**
-	 *  Opens a terminal in the folder listing `listing` shows, or in its subfolder `entry`: Windows
+	 *  Shows the folder listing `listing` shows, or couldn't read, selected in Explorer in the
+	 *  folder above it; a drive root opens on its own. The next step where Jerry can't open a folder
+	 *  ("You don't have permission to open this folder"): Explorer can ask Windows for access.
+	 *  `NotFound` for a listing that is closed.
+	 */
+	listingShowInExplorer: (listing: number) => typedError<null, JerryError>(__TAURI_INVOKE("listing_show_in_explorer", { listing })),
+	/**
+	 *  Opens a terminal in the folder listing `listing` shows, or in its subfolder `entry`, or in
+	 *  the folder of its file `entry` (search results have no folder of their own): Windows
 	 *  Terminal, or Windows PowerShell where it isn't installed. `NotFound` for an entry or listing
 	 *  that is gone.
 	 */
@@ -96,15 +105,16 @@ export const commands = {
 	 */
 	clipboardCopy: (listing: number, entries: number[], cut: boolean) => typedError<null, JerryError>(__TAURI_INVOKE("clipboard_copy", { listing, entries, cut })),
 	/**
-	 *  Paste (Ctrl+V): copies the files on the clipboard, or moves them after a Cut, whoever put them
-	 *  there, into the folder of listing `listing`, or into its subfolder `into` (an entry that is a
-	 *  file pastes into the listing's folder). Windows shows the progress and its own messages over
-	 *  this window; a name that is taken gets a new one, never replaced (`jerry_win::paste`). After a
-	 *  cut, the clipboard is emptied as Explorer does. Nothing on the clipboard but text or an image:
-	 *  nothing happens. A cut that would move a system folder fails with `AccessDenied` (data safety
-	 *  rule 6).
+	 *  Paste (Ctrl+V): queues a copy of the files on the clipboard, or a move after a Cut, whoever
+	 *  put them there, into the folder of listing `listing`, or into its subfolder `into` (an entry
+	 *  that is a file pastes into the listing's folder), and returns the job's id. The transfer queue
+	 *  does the rest: a name that is taken is a conflict the user answers, never replaced unasked.
+	 *  Once a cut's move is queued, the clipboard is emptied as Explorer does after pasting a cut, so
+	 *  a second Paste doesn't move the same files again. Nothing on the clipboard but text or an image:
+	 *  nothing happens (null). A cut that would move a system folder fails with `AccessDenied` (data
+	 *  safety rule 6).
 	 */
-	clipboardPaste: (listing: number, into: number | null) => typedError<null, JerryError>(__TAURI_INVOKE("clipboard_paste", { listing, into })),
+	clipboardPaste: (listing: number, into: number | null) => typedError<number | null, JerryError>(__TAURI_INVOKE("clipboard_paste", { listing, into })),
 	/**
 	 *  Copy path (Ctrl+Shift+C) or Copy name (Ctrl+Alt+C): puts the full paths, or the names, of
 	 *  entries `entries` of listing `listing` on the clipboard as text, one per line, exactly (paths
@@ -121,6 +131,16 @@ export const commands = {
 	 *  Paste without them, as Explorer does.
 	 */
 	clipboardHasFiles: () => __TAURI_INVOKE<boolean>("clipboard_has_files"),
+	/**  Windows' drag threshold (`SM_CXDRAG`, `SM_CYDRAG`), in CSS px. */
+	dragThreshold: () => __TAURI_INVOKE<DragThreshold>("drag_threshold"),
+	/**
+	 *  Drags entries `entries` of listing `listing` out of Jerry, with Windows' drag image, and
+	 *  resolves once the user drops or cancels (the page gets no `pointerup` after a drag). Call it
+	 *  while the mouse button is still down, once the pointer moved past `drag_threshold`; if the
+	 *  button is up by the time Windows gets to it, nothing happens. `NotFound` for an entry, a
+	 *  listing or a file that is gone.
+	 */
+	dragStart: (listing: number, entries: number[]) => typedError<null, JerryError>(__TAURI_INVOKE("drag_start", { listing, entries })),
 	/**
 	 *  Whether deleting `entries` of listing `listing` takes a system folder with it, so the UI asks
 	 *  again. Entries the listing no longer has don't count.
@@ -159,10 +179,111 @@ export const commands = {
 	/**
 	 *  Renames entry `entry` of listing `listing` to `name`, in the same folder. A change of case
 	 *  only works too. Fails with `InvalidName` for a name Windows doesn't allow (no path) or another
-	 *  item there has (its path), never replacing it; with `InUse` or `AccessDenied` when Windows
-	 *  refuses; with `NotFound` when the entry is gone.
+	 *  item there has (its path), never replacing it; with `InUse` (naming the program that holds
+	 *  it, when Windows knows) or `AccessDenied` when Windows refuses; with `NotFound` when the entry
+	 *  is gone.
 	 */
 	rename: (listing: number, entry: number, name: string) => typedError<null, JerryError>(__TAURI_INVOKE("rename", { listing, entry, name })),
+	/**
+	 *  What Properties shows of `entries` of listing `listing`, read from the file system now (a
+	 *  cloud-only file isn't opened). Entries that are gone are left out; `NotFound` when all are.
+	 */
+	propertiesRead: (listing: number, entries: number[]) => typedError<EntryDetails[], JerryError>(__TAURI_INVOKE("properties_read", { listing, entries })),
+	/**
+	 *  Calculate size: what each of `entries` of listing `listing` holds, through every subfolder but
+	 *  not through links, on the search's walker. Sends every entry's count so far to `on_progress`
+	 *  at most ten times a second, and returns the counts once all are read. `job` is the UI's number
+	 *  for it: `calculate_size_cancel` with the same listing and job stops it with `Cancelled`.
+	 */
+	calculateSize: (listing: number, job: number, entries: number[], onProgress: Channel<EntrySize[]>) => typedError<EntrySize[], JerryError>(__TAURI_INVOKE("calculate_size", { listing, job, entries, onProgress })),
+	/**  Stops the size calculation `job` of listing `listing`, if it runs. */
+	calculateSizeCancel: (listing: number, job: number) => __TAURI_INVOKE<void>("calculate_size_cancel", { listing, job }),
+	/**
+	 *  Turns Read-only and Hidden on or off for exactly `entries` of listing `listing`, as `change`
+	 *  says: not what a folder holds, and a folder's Read-only never (`jerry_core::attributes`).
+	 */
+	attributesSet: (listing: number, entries: number[], change: AttributeChange) => typedError<AttributesOutcome, JerryError>(__TAURI_INVOKE("attributes_set", { listing, entries, change })),
+	/**
+	 *  Searches `within` for `query`, for tab `tab` in place of what it showed, and returns at once,
+	 *  before anything is read, with the results' id and the folder searched. Results, progress and
+	 *  the end come through `on_message` as binary messages (decoded by `src/ipc/search.ts`), sorted
+	 *  by `sort` once the search is done, and so does what is wrong with the folder (`NotFound`,
+	 *  `AccessDenied`, `DeviceGone`). Fails only with `NotFound` for a folder token Jerry never gave.
+	 */
+	searchStart: (tab: number, within: SearchIn, query: SearchQuery, sort: Sort, onMessage: Channel<ArrayBuffer>) => typedError<SearchOpened, JerryError>(__TAURI_INVOKE("search_start", { tab, within, query, sort, onMessage })),
+	/**
+	 *  Stops search `id` if it still runs. What it found stays, sorted: an order and the done message
+	 *  follow. Stopping one that has ended does nothing.
+	 */
+	searchCancel: (id: number) => __TAURI_INVOKE<void>("search_cancel", { id }),
+	/**  The last searches, newest first (at most 20). */
+	searchHistoryList: () => typedError<SavedSearch[], JerryError>(__TAURI_INVOKE("search_history_list")),
+	/**  Puts `search` at the top of the search history, once; past 20, the oldest goes. */
+	searchHistoryAdd: (search: SavedSearch) => typedError<null, JerryError>(__TAURI_INVOKE("search_history_add", { search })),
+	/**  Takes `search` out of the search history. */
+	searchHistoryRemove: (search: SavedSearch) => typedError<null, JerryError>(__TAURI_INVOKE("search_history_remove", { search })),
+	/**
+	 *  Makes entry `entry` of listing `listing` this window's preview, in place of the one before.
+	 *  Its asset token (`http://asset.localhost/<token>`), or none for a folder or a file the listing
+	 *  has as cloud-only: then the asset protocol serves this window nothing. `NotFound` for an
+	 *  entry or listing that is gone, and the window previews nothing.
+	 */
+	previewOpen: (listing: number, entry: number) => typedError<number | null, JerryError>(__TAURI_INVOKE("preview_open", { listing, entry })),
+	/**  This window previews nothing: the asset protocol serves it nothing. */
+	previewClose: () => __TAURI_INVOKE<void>("preview_close"),
+	/**
+	 *  The Shell properties of entry `entry` of listing `listing`, read on their Shell pool with a
+	 *  timeout (`jerry_win::properties`); a cloud-only file's without opening it. `NotFound` for an
+	 *  entry or listing that is gone or a path too long for the Shell, `ERROR_TIMEOUT` (as `Os`)
+	 *  for a hung property handler.
+	 */
+	previewProperties: (listing: number, entry: number) => typedError<PreviewProperties, JerryError>(__TAURI_INVOKE("preview_properties", { listing, entry })),
+	/**
+	 *  Copies or moves `entries` of listing `listing` into `destination`, at the end of the queue,
+	 *  and returns the job's id. Entries the listing no longer has are left out; with none left it
+	 *  fails with `NotFound`. A move of a system folder needs `system`, the user's confirmation
+	 *  (`delete_check` says whether to ask); without it, it fails with `AccessDenied` and nothing is
+	 *  queued.
+	 */
+	transferEnqueue: (kind: TransferKind, listing: number, entries: number[], destination: TransferDestination, system: boolean) => typedError<number, JerryError>(__TAURI_INVOKE("transfer_enqueue", { kind, listing, entries, destination, system })),
+	/**
+	 *  Duplicate (Ctrl+D): copies `entries` of listing `listing` into the folders they are in, each
+	 *  as `name (copy).ext`, or the first free one of `name (copy 2).ext`, `name (copy 3).ext`…
+	 *  Search results' entries stay in their own folders: one job per folder. Returns the jobs' ids.
+	 *  Entries the listing no longer has are left out; with none left it fails with `NotFound`.
+	 */
+	transferDuplicate: (listing: number, entries: number[]) => typedError<number[], JerryError>(__TAURI_INVOKE("transfer_duplicate", { listing, entries })),
+	/**
+	 *  Pauses, resumes or cancels job `job`, or every job with null. Resume also carries on a job
+	 *  that waits for its device, once its state says `ready`, and one Jerry didn't finish
+	 *  (`unfinished`); Cancel discards that one. `NotFound` for a job that isn't listed.
+	 */
+	transferControl: (action: TransferAction, job: number | null) => typedError<null, JerryError>(__TAURI_INVOKE("transfer_control", { action, job })),
+	/**  Puts the jobs of `order` first, in that order; the others follow as they were. */
+	transferReorder: (order: number[]) => typedError<null, JerryError>(__TAURI_INVOKE("transfer_reorder", { order })),
+	/**
+	 *  Queues job `job` again if it ended with failed items (only those are tried again) or couldn't
+	 *  start. `NotFound` if there is no such job or nothing to try again.
+	 */
+	transferRetryFailed: (job: number) => typedError<null, JerryError>(__TAURI_INVOKE("transfer_retry_failed", { job })),
+	/**
+	 *  Shows failed item `failure` of job `job` (its place in `TransferEnded::failed`) selected in
+	 *  Explorer, in its folder: the panel's Show in Explorer on an item that couldn't be copied or
+	 *  moved. `NotFound` once the job was tried again or is no longer listed.
+	 */
+	transferShowFailure: (job: number, failure: number) => typedError<null, JerryError>(__TAURI_INVOKE("transfer_show_failure", { job, failure })),
+	/**
+	 *  The queue as it is now; `transfer:changed` brings every later list. Keep the one with the
+	 *  highest `generation`.
+	 */
+	transferList: () => typedError<TransferList, JerryError>(__TAURI_INVOKE("transfer_list")),
+	/**
+	 *  Answers the conflict job `job` waits on (its state is `conflict`): one of the conflict's
+	 *  `choices`, and with `all`, the same for every later conflict of its kind in the job. The job
+	 *  goes on once its disk is free. `NotFound` if it doesn't wait for an answer any more (answered
+	 *  in another window, or cancelled).
+	 */
+	conflictResolve: (job: number, answer: ConflictAnswer) => typedError<null, JerryError>(__TAURI_INVOKE("conflict_resolve", { job, answer })),
 	/**
 	 *  The drives as last read; `drives:changed` brings every later list. Keep the one with the
 	 *  highest `generation`.
@@ -175,6 +296,11 @@ export const commands = {
 	 *  read, or the listing isn't open.
 	 */
 	folderSpace: (listing: number) => typedError<Space | null, JerryError>(__TAURI_INVOKE("folder_space", { listing })),
+	/**
+	 *  Whether ejecting drive `letter` would get in the way of a transfer, so the UI warns first
+	 *  (PRD «დისკები»). Windows itself refuses while a file is open on the drive.
+	 */
+	ejectCheck: (letter: string) => typedError<EjectCheck, JerryError>(__TAURI_INVOKE("eject_check", { letter })),
 	/**
 	 *  Ejects drive `letter` (`"E"`) as Explorer's Eject does. Windows shows its own message if
 	 *  something holds the drive; the list follows with `drives:changed`.
@@ -295,6 +421,12 @@ export const commands = {
 	 */
 	updateInstall: () => __TAURI_INVOKE<void>("update_install"),
 	/**
+	 *  Shows Windows' notification about job `job` with the page's `title` and `body`, if one is due
+	 *  for `reason` and nobody showed it yet, no Jerry window is in front, and "Notify when done" is
+	 *  on. A click on it opens the job's destination in Jerry. Nothing to report back.
+	 */
+	transferToast: (job: number, reason: TransferToast, title: string, body: string) => typedError<null, JerryError>(__TAURI_INVOKE("transfer_toast", { job, reason, title, body })),
+	/**
 	 *  Fails with a real Windows error: a background job reads a file that doesn't exist, so the
 	 *  UI gets `NotFound` with the path.
 	 */
@@ -340,6 +472,9 @@ export const events = {
 	networkPlacesChanged: makeEvent<NetworkPlacesChanged, NetworkPlacesChanged>("network-places:changed"),
 	recentFoldersChanged: makeEvent<RecentFoldersChanged, RecentFoldersChanged>("recent-folders:changed"),
 	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings:changed"),
+	transferChanged: makeEvent<TransfersChanged, TransfersChanged>("transfer:changed"),
+	transferEnded: makeEvent<TransferFinished, TransferFinished>("transfer:ended"),
+	transferProgress: makeEvent<TransfersProgressed, TransfersProgressed>("transfer:progress"),
 	updateChanged: makeEvent<UpdateChanged, UpdateChanged>("update:changed"),
 };
 
@@ -362,6 +497,25 @@ export type Appearance = {
 
 /**  Sent to every window when the Windows accent changes or Mica stops working. */
 export type AppearanceChanged = Appearance;
+
+/**  Read-only and Hidden to turn on (`true`) or off (`false`); `None` leaves one as it is. */
+export type AttributeChange = {
+	/**  Files only: a folder's Read-only attribute stays as it is. */
+	readOnly: boolean | null,
+	hidden: boolean | null,
+};
+
+/**  An entry `attributes_set` couldn't change. */
+export type AttributesFailure = {
+	entry: number,
+	error: JerryError,
+};
+
+/**  What `attributes_set` did, entry by entry. Entries that already were as asked are in neither. */
+export type AttributesOutcome = {
+	changed: EntryAttributes[],
+	failed: AttributesFailure[],
+};
 
 /**  One of the three window buttons. */
 export type CaptionButton = "minimize" | "maximize" | "close";
@@ -398,6 +552,38 @@ export type ColumnLayout = {
 	widths: Partial<{ [key in SortColumn]: number }>,
 };
 
+/**  The user's answer to a conflict. */
+export type ConflictAnswer = {
+	choice: ConflictChoice,
+	/**  "Apply to all": the same answer for every later conflict of this kind in the job. */
+	all: boolean,
+};
+
+/**  What the user can do about a name that is taken. */
+export type ConflictChoice = 
+/**  The copy takes the name; what was there goes to the Recycle Bin. */
+"replace" | 
+/**  This item isn't copied or moved; what is there stays. */
+"skip" | 
+/**  Both stay: the copy gets a free name, `name (2).ext`. */
+"keepBoth" | 
+/**  Replace if the coming file was modified later than the one there, else Skip. */
+"replaceIfNewer" | 
+/**  A folder's content goes into the folder that is there. */
+"merge";
+
+/**  One side of a conflict. */
+export type ConflictItem = {
+	/**  A folder, not a file or a link. */
+	folder: boolean,
+	/**  In bytes; 0 for a folder. */
+	size: number,
+	/**  When it was last modified, in ms since the Unix epoch; null if that can't be read. */
+	modified: number | null,
+	/**  Its type's icon: `icon://type-<icon>`. */
+	icon: number,
+};
+
 /**  What Copy path and Copy name put on the clipboard. */
 export type CopyText = 
 /**  The full path (Ctrl+Shift+C). */
@@ -410,6 +596,26 @@ export type Crumb = {
 	name: string,
 	/**  A token for `ListingTarget::Folder`. */
 	folder: number,
+};
+
+/**  When an item was last changed. */
+export type DateFilter = { kind: "today" } | 
+/**  Since Monday. */
+{ kind: "thisWeek" } | { kind: "thisMonth" } | 
+/**
+ *  Days the user chose, as `DateRange` takes them: ms since the Unix epoch, `from` included,
+ *  `to` left out. A missing end is open.
+ */
+{ kind: "range"; from: number | null; to: number | null };
+
+/**
+ *  Milliseconds since the Unix epoch, from `from` (included) to `to` (left out): today is
+ *  `[midnight, next midnight)`, in the user's time zone as the UI computes it. A missing end is
+ *  open.
+ */
+export type DateRange = {
+	from: number | null,
+	to: number | null,
 };
 
 /**  Whether deleting some entries needs the extra confirmation. */
@@ -447,6 +653,15 @@ export type Density = "comfortable" | "compact";
 export type DragAction = 
 /**  The Windows rule: move on the same drive, copy to another one. */
 "windows" | "copy" | "move";
+
+/**
+ *  Windows' drag threshold in CSS px: a press that moves farther than this with the button down
+ *  is a drag, not a click.
+ */
+export type DragThreshold = {
+	x: number,
+	y: number,
+};
 
 /**  A drive as the sidebar shows it. */
 export type Drive = {
@@ -496,6 +711,40 @@ export type DriveList = {
  */
 export type DrivesChanged = DriveList;
 
+/**  What the UI should warn about before ejecting a drive. */
+export type EjectCheck = {
+	/**  Unfinished transfers that read from or write to the drive. */
+	transfers: number,
+};
+
+/**  An entry whose attributes `attributes_set` changed, with the ones it has now. */
+export type EntryAttributes = {
+	entry: number,
+	attributes: number,
+};
+
+/**  An entry as Properties shows it, read when asked. */
+export type EntryDetails = {
+	entry: number,
+	/**  The full path, as text (without the `\\?\` prefix). */
+	path: string,
+	/**  `FILE_ATTRIBUTE_*`. */
+	attributes: number,
+	/**  In bytes; 0 for a folder. */
+	size: number,
+	/**  ms since the Unix epoch, as the listing sends times. */
+	created: number,
+	modified: number,
+};
+
+/**  What an entry holds, so far or in the end. */
+export type EntrySize = {
+	entry: number,
+	size: Size,
+	/**  Why the entry itself couldn't be read; its size is nothing then. */
+	error: JerryError | null,
+};
+
 /**  What went wrong, with the parameters the UI needs to explain it. */
 export type ErrorCode = 
 /**  Windows refused access: permissions, or a write-protected device. */
@@ -522,6 +771,8 @@ export type ErrorCode =
 { code: "NoRecycleBin" } | 
 /**  The user cancelled. */
 { code: "Cancelled" } | 
+/**  A folder can't be copied or moved into itself or a folder inside it. */
+{ code: "IntoItself" } | 
 /**  Any other Windows error. */
 { code: "Os"; params: {
 	/**  The Win32 error code, or the `HRESULT` (as `u32`) when Windows reported one. */
@@ -562,6 +813,18 @@ export type FavoriteList = {
  */
 export type FavoritesChanged = FavoriteList;
 
+/**  A type group, or one extension. */
+export type FileType = 
+/**  Office documents, PDF, plain text. */
+{ kind: "documents" } | 
+/**  AutoCAD drawings: DWG and DXF. */
+{ kind: "drawings" } | { kind: "images" } | { kind: "archives" } | { kind: "video" } | 
+/**
+ *  Files with this extension, case ignored. A leading `*.` or `.` is dropped (`*.pdf`,
+ *  `.pdf` and `pdf` are one), and empty means files without an extension.
+ */
+{ kind: "extension"; extension: string };
+
 /**  A folder in a tab's history. */
 export type FolderSave = {
 	/**  The folder's token (`ListingOpened::folder`). */
@@ -572,7 +835,7 @@ export type FolderSave = {
 
 /**  The view, sort and columns a folder shows with. */
 export type FolderView = {
-	/**  Details, List or Grid. v0.1 has only Details (List and Grid come in v0.3). */
+	/**  Details, List or Grid. */
 	view: View,
 	sort: Sort,
 	columns: ColumnLayout,
@@ -701,7 +964,12 @@ export type ListingTarget =
  */
 { kind: "nearest"; folder: number } | 
 /**  The user's own folder (`C:\Users\name`): where a tab opens when nothing else is set. */
-{ kind: "home" };
+{ kind: "home" } | 
+/**
+ *  The folder entry `entry` of the open listing or search results `listing` is in: Open
+ *  containing folder (Ctrl+Shift+E, #66).
+ */
+{ kind: "containing"; listing: number; entry: number };
 
 /**  How a tab shows a folder it opens. */
 export type Look = 
@@ -751,6 +1019,25 @@ export type PaneSide = "left" | "right";
 /**  The standard places, as `icon://` names them. */
 export type PlaceName = "desktop" | "downloads" | "documents" | "pictures" | "onedrive";
 
+/**
+ *  What the preview panel shows of a file's Shell properties; each is missing where Windows has
+ *  none.
+ */
+export type PreviewProperties = {
+	/**  Windows' name for the file's type, as Explorer's Type column says it ("PDF Document"). */
+	typeText: string | null,
+	/**  An image's or a video's size in pixels. */
+	width: number | null,
+	height: number | null,
+	/**  A document's page count. */
+	pages: number | null,
+	/**  A document's title and authors. */
+	title: string | null,
+	authors: string[],
+	/**  The file's own Windows Tags, read only. */
+	tags: string[],
+};
+
 /**  A recently opened folder: its path as display text, and its name. */
 export type RecentFolder = {
 	path: string,
@@ -766,6 +1053,80 @@ export type ResolvedPath = {
 	folder: number,
 	/**  A file in it to select (the text named a file), by its display name. */
 	select: string | null,
+};
+
+/**  A search: its name text and filters, and whether it takes the whole drive. */
+export type SavedSearch = {
+	/**  The name text as typed: words, `*` and `?` (`SearchQuery::name`). */
+	name: string,
+	fileType: FileType | null,
+	size: SizeRange | null,
+	modified: DateFilter | null,
+	items: SearchItems,
+	/**  The whole drive the folder is on, from its root, not only the folder and what is in it. */
+	wholeDrive: boolean,
+};
+
+/**  Where to search. */
+export type SearchIn = 
+/**  Folder token `folder` (`ListingOpened::folder`) and everything in it. */
+{ kind: "folder"; folder: number } | 
+/**  The whole drive or share folder token `folder` is on, from its root. */
+{ kind: "drive"; folder: number };
+
+/**  Which kinds of items match. */
+export type SearchItems = "all" | "files" | "folders";
+
+/**  A search started: its results' id and the folder it searches, as a tab shows a folder. */
+export type SearchOpened = {
+	/**
+	 *  The results' id, a listing's kind of id: for every command on entries, `listing_sort`,
+	 *  `listing_close`.
+	 */
+	id: number,
+	/**  The folder searched (a drive's root for a whole drive) as display text. */
+	path: string,
+	/**  Its name for a tab. */
+	name: string,
+	/**  Its token, for `ListingTarget::Folder`. */
+	folder: number,
+	/**  The address bar's segments, from the root to it. */
+	crumbs: Crumb[],
+};
+
+/**  What to look for. Every filter that is set must match; with none set, everything matches. */
+export type SearchQuery = {
+	/**
+	 *  Words of the name, separated by spaces; every word must match, in any order. A word
+	 *  without `*` or `?` is a part of the name (`rev` matches `plan_rev2.dwg`); one with them is
+	 *  the whole name, as in the quick filter (`*.pdf`, `rev*`): `*` any run of characters, `?`
+	 *  exactly one. Case doesn't count, in any script (Mtavruli matches Mkhedruli). Empty matches
+	 *  every name.
+	 */
+	name: string,
+	/**  A type group or one extension. Only files have a type, so with it no folder matches. */
+	fileType: FileType | null,
+	/**  Size in bytes. Only files have a size here, so with it no folder matches. */
+	size: SizeRange | null,
+	/**  Last write time. */
+	modified: DateRange | null,
+	/**  Files, folders or both. */
+	items: SearchItems,
+	/**
+	 *  Hidden files and folders too. Without it they neither match nor are searched, as the
+	 *  list hides them without Ctrl+H.
+	 */
+	hidden: boolean,
+	/**
+	 *  Search inside links (symbolic links, junctions, mount points) too. Off, a link can still
+	 *  match, but what it points to isn't searched.
+	 */
+	followLinks: boolean,
+	/**
+	 *  Search Windows' own folders too (Windows, Program Files, ProgramData), which are left out
+	 *  otherwise. A search that starts inside one of them always searches it.
+	 */
+	systemFolders: boolean,
 };
 
 /**  What a window opens: its panes and their tabs. */
@@ -837,6 +1198,8 @@ export type Settings = {
 	showSidebar: boolean,
 	/**  Sidebar width, in CSS pixels (drag its edge). */
 	sidebarWidth: number,
+	/**  Show the preview panel (Alt+P). */
+	showPreview: boolean,
 	/**  Preview panel width, in CSS pixels (drag its edge). */
 	previewWidth: number,
 	/**  The left pane's share of the two panes' width, 0 to 1 (drag the divider). */
@@ -859,6 +1222,30 @@ export type SidebarPlace = {
 	name: string | null,
 };
 
+/**
+ *  What an item holds: for a folder everything in it, through every subfolder but not through
+ *  links; for a file the file itself.
+ */
+export type Size = {
+	/**  The files' size, in bytes. */
+	bytes: number,
+	/**  Files, links to files included. */
+	files: number,
+	/**  Folders inside, links to folders included; not the folder itself. */
+	folders: number,
+	/**
+	 *  Folders inside that couldn't be read (no permission, gone meanwhile): what they hold
+	 *  isn't counted, so the size is at least this.
+	 */
+	skipped: number,
+};
+
+/**  Bytes, both ends included. A missing end is open. */
+export type SizeRange = {
+	min: number | null,
+	max: number | null,
+};
+
 /**  How a list is sorted. */
 export type Sort = {
 	column: SortColumn,
@@ -879,7 +1266,13 @@ export type SortColumn = "name" |
 /**  Date created. */
 "created" | 
 /**  The extension: what follows the name's last dot. Folders have none. */
-"extension";
+"extension" | 
+/**
+ *  The folder an entry is in: search results (#66), which come from many folders, sort by
+ *  their folders' natural order, then by name. A folder listing has one folder, so there it
+ *  sorts as Name.
+ */
+"location";
 
 /**  A volume's size and the space free on it for the user, in bytes. */
 export type Space = {
@@ -945,6 +1338,153 @@ export type Tally = {
 export type Theme = 
 /**  Follow the Windows app theme. */
 "system" | "light" | "dark";
+
+/**  What the UI can ask of a job. */
+export type TransferAction = "pause" | "resume" | "cancel";
+
+/**  A name a job writes is taken (#51): what the conflict window shows. */
+export type TransferConflict = {
+	/**  What comes, as display text. */
+	source: string,
+	/**  Where it goes, where something is already, as display text. */
+	target: string,
+	incoming: ConflictItem,
+	existing: ConflictItem,
+	/**  What can be chosen, in the order to show. */
+	choices: ConflictChoice[],
+	/**
+	 *  Replace was chosen, and the file there can't go to the Recycle Bin: Replace now deletes
+	 *  it for good.
+	 */
+	noRecycleBin: boolean,
+};
+
+/**  The folder a transfer goes into. */
+export type TransferDestination = 
+/**  The folder the open listing `listing` shows. */
+{ kind: "listing"; listing: number } | 
+/**  Subfolder `entry` of the open listing `listing`. */
+{ kind: "entry"; listing: number; entry: number } | 
+/**  A folder a listing named before (`ListingOpened::folder`, a crumb). */
+{ kind: "folder"; folder: number };
+
+/**  What a job did, once, when it ends. */
+export type TransferEnded = {
+	id: number,
+	state: TransferState,
+	files: number,
+	folders: number,
+	bytes: number,
+	/**  Files and links left where they were because their name was taken (Skip). */
+	skipped: number,
+	failed: TransferFailure[],
+};
+
+/**  An item that couldn't be copied or moved. `transfer_retry_failed` tries these again. */
+export type TransferFailure = {
+	/**  The item, as display text. */
+	source: string,
+	/**  Where it was going, as display text. */
+	target: string,
+	error: JerryError,
+	/**  A move: the copy is complete, and only removing the source failed. */
+	copied: boolean,
+};
+
+/**  A job ended, with what it did and what failed. */
+export type TransferFinished = TransferEnded;
+
+/**  One job. */
+export type TransferJob = {
+	id: number,
+	kind: TransferKind,
+	state: TransferState,
+	/**  The first source, as display text. */
+	source: string,
+	/**  How many sources the job has. */
+	sources: number,
+	/**  The folder it goes into, as display text. */
+	destination: string,
+	progress: TransferProgress,
+};
+
+/**  What a job does with its sources. */
+export type TransferKind = "copy" | "move";
+
+/**
+ *  The queue as the panel shows it, numbered: a later list has a higher generation, so a window
+ *  that hears of the jobs two ways (`transfer_list` and `transfer:changed`) keeps the newest.
+ */
+export type TransferList = {
+	generation: number,
+	/**  In queue order, the jobs that ended among them. */
+	jobs: TransferJob[],
+};
+
+/**  The stages of a job, in order. The [`Summary`] is the last one. */
+export type TransferPhase = "counting" | "checkingSpace" | "working";
+
+/**  How far a job has come. Sums over everything it has done, Resume and Retry included. */
+export type TransferProgress = {
+	id: number,
+	phase: TransferPhase,
+	/**  The file being worked on, as display text. None before the first one. */
+	file: string | null,
+	filesDone: number,
+	filesTotal: number,
+	bytesDone: number,
+	bytesTotal: number,
+	/**  Bytes per second over the last few seconds; 0 until that is known. */
+	speed: number,
+	/**  Items that failed so far. */
+	failed: number,
+};
+
+/**  Where a job is. */
+export type TransferState = 
+/**  Waiting for its disk. */
+{ kind: "queued" } | { kind: "running" } | 
+/**  Paused by the user: where it was running, it still holds its disk and its current file. */
+{ kind: "paused" } | 
+/**
+ *  A name it writes is taken: it waits for `conflict_resolve`, or Cancel. Its disk is free
+ *  for other jobs meanwhile.
+ */
+{ kind: "conflict"; conflict: TransferConflict } | 
+/**
+ *  Stopped because a volume went away or filled up. `ready`: it is worth trying again (the
+ *  volume is back), so Resume does; Cancel ends it either way.
+ */
+{ kind: "waiting"; error: JerryError; ready: boolean } | 
+/**
+ *  Jerry closed before it finished (it crashed, or was ended). `progress` says how far it
+ *  came and `progress.file` what it was writing. Resume carries it on from there; Cancel
+ *  discards it, and what it did stays.
+ */
+{ kind: "unfinished" } | 
+/**  Everything was attempted. `progress.failed` says how many items didn't make it. */
+{ kind: "done" } | { kind: "cancelled" } | 
+/**  It couldn't start. */
+{ kind: "failed"; error: JerryError };
+
+/**  Why a notification about a job is due. */
+export type TransferToast = 
+/**
+ *  It ended: it did everything it could, some items may have failed, or it couldn't start.
+ *  Not when it was cancelled.
+ */
+"ended" | 
+/**  It stopped on an error and waits: a drive went away or filled up. */
+"stopped";
+
+/**
+ *  Sent to every window when the queue changes: a job came, went, was reordered or changed state.
+ *  Keep the list with the highest `generation`.
+ */
+export type TransfersChanged = TransferList;
+
+/**  How far the running jobs have come, at most 10 times a second. */
+export type TransfersProgressed = TransferProgress[];
 
 /**  Sent to every window when the offer changes; `None` when there is none any more. */
 export type UpdateChanged = UpdateOffer | null;

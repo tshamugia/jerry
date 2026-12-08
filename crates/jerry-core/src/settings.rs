@@ -67,6 +67,8 @@ pub struct Settings {
     pub show_sidebar: bool,
     /// Sidebar width, in CSS pixels (drag its edge).
     pub sidebar_width: u16,
+    /// Show the preview panel (Alt+P).
+    pub show_preview: bool,
     /// Preview panel width, in CSS pixels (drag its edge).
     pub preview_width: u16,
     /// The left pane's share of the two panes' width, 0 to 1 (drag the divider).
@@ -102,6 +104,7 @@ impl Default for Settings {
             check_updates: true,
             show_sidebar: true,
             sidebar_width: 232,
+            show_preview: true,
             preview_width: 288,
             pane_split: 0.5,
         }
@@ -264,6 +267,7 @@ mod tests {
                 "checkUpdates": true,
                 "showSidebar": true,
                 "sidebarWidth": 232,
+                "showPreview": true,
                 "previewWidth": 288,
                 "paneSplit": 0.5,
             })

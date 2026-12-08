@@ -22,16 +22,18 @@ export interface ScrollResult {
 }
 
 /**
- * Dev builds: scrolls `viewport` from top to bottom at an even speed over `durationMs`, one step
- * per frame, and times every frame. Ten thousand rows in five seconds is a fast fling: every
- * frame shows rows (and icons) that weren't on screen the frame before.
+ * Dev builds: scrolls `viewport` from end to end at an even speed over `durationMs`, one step
+ * per frame, and times every frame: down, or in the List view (`data-view`) sideways. Ten
+ * thousand rows in five seconds is a fast fling: every frame shows rows (and icons) that weren't
+ * on screen the frame before. `count` is the rows the list holds, to tell how many went past.
  */
 export async function scrollTest(
   viewport: HTMLElement,
-  rowHeight: number,
+  count: number,
   durationMs = 5000,
 ): Promise<ScrollResult> {
-  viewport.scrollTop = 0;
+  const side = viewport.dataset.view === "list" ? "scrollLeft" : "scrollTop";
+  viewport[side] = 0;
   await afterNextPaint();
   const before = await iconStats();
   let longTasks = 0;
@@ -42,7 +44,8 @@ export async function scrollTest(
     : undefined;
   observer?.observe({ type: "longtask" });
 
-  const distance = viewport.scrollHeight - viewport.clientHeight;
+  const extent = side === "scrollLeft" ? viewport.scrollWidth : viewport.scrollHeight;
+  const distance = extent - (side === "scrollLeft" ? viewport.clientWidth : viewport.clientHeight);
   const frames: number[] = [];
   const ms = await new Promise<number>((resolve) => {
     let start = 0;
@@ -55,7 +58,7 @@ export async function scrollTest(
       }
       last = now;
       const progress = Math.min(1, (now - start) / durationMs);
-      viewport.scrollTop = progress * distance;
+      viewport[side] = progress * distance;
       if (progress < 1) {
         requestAnimationFrame(step);
       } else {
@@ -73,7 +76,7 @@ export async function scrollTest(
   const at = (quantile: number) => sorted[Math.floor(quantile * (sorted.length - 1))] ?? 0;
   const median = at(0.5);
   return {
-    rows: Math.round(distance / rowHeight),
+    rows: extent > 0 ? Math.round((count * distance) / extent) : 0,
     ms,
     frames: frames.length,
     medianMs: median,

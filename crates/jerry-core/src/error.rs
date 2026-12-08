@@ -52,6 +52,8 @@ pub enum ErrorCode {
     NoRecycleBin,
     /// The user cancelled.
     Cancelled,
+    /// A folder can't be copied or moved into itself or a folder inside it.
+    IntoItself,
     /// Any other Windows error.
     Os {
         /// The Win32 error code, or the `HRESULT` (as `u32`) when Windows reported one.
@@ -145,6 +147,37 @@ impl JerryError {
     /// Jerry's own bug (see [`ErrorCode::Internal`]). Log the details where it happens.
     pub fn internal() -> Self {
         Self::new(ErrorCode::Internal)
+    }
+}
+
+/// How many `InUse` errors of one operation get their program named: each name is a Restart
+/// Manager lookup, and a folder of 300 locked files needs only a few to say who holds them.
+pub const HOLDERS_NAMED: usize = 10;
+
+/// Names the program holding the file of each `InUse` error that has a path and no program yet,
+/// with `holder` (Restart Manager: `jerry_win::holders`), for the first [`HOLDERS_NAMED`] of
+/// them. A lookup that fails (timed out) ends the naming: the next one would too.
+pub fn name_holders<'a>(
+    errors: impl IntoIterator<Item = &'a mut JerryError>,
+    mut holder: impl FnMut(&Path) -> Result<Option<String>, JerryError>,
+) {
+    let unnamed = errors
+        .into_iter()
+        .filter(|error| matches!(error.code, ErrorCode::InUse { app: None }))
+        .filter(|error| error.path.is_some())
+        .take(HOLDERS_NAMED);
+    for error in unnamed {
+        let Some(path) = error.path.as_deref() else {
+            continue;
+        };
+        match holder(path) {
+            Ok(Some(app)) => error.code = ErrorCode::InUse { app: Some(app) },
+            Ok(None) => {}
+            Err(failed) => {
+                tracing::warn!(%failed, "couldn't ask which program holds a file");
+                break;
+            }
+        }
     }
 }
 
@@ -320,6 +353,65 @@ mod tests {
             serde_json::to_value(&not_found).expect("serializes"),
             serde_json::json!({ "code": "NotFound", "path": null })
         );
+    }
+
+    #[test]
+    fn names_the_holders_of_in_use_errors_only() {
+        let in_use = |name: &str| JerryError::new(ErrorCode::InUse { app: None }).at(name);
+        let mut errors = vec![
+            in_use(r"C:\Work\ნახაზი.dwg"),
+            JerryError::new(ErrorCode::AccessDenied).at(r"C:\Work\a.txt"),
+            JerryError::new(ErrorCode::InUse { app: None }),
+            JerryError::new(ErrorCode::InUse {
+                app: Some("EXCEL.EXE".into()),
+            })
+            .at(r"C:\Work\b.xlsx"),
+            in_use(r"C:\Work\free.txt"),
+        ];
+        let mut asked = Vec::new();
+        name_holders(&mut errors, |path| {
+            asked.push(path.to_owned());
+            Ok(path.ends_with("ნახაზი.dwg").then(|| "AutoCAD".to_owned()))
+        });
+        assert_eq!(
+            asked,
+            [
+                PathBuf::from(r"C:\Work\ნახაზი.dwg"),
+                r"C:\Work\free.txt".into()
+            ],
+            "only unnamed InUse errors with a path"
+        );
+        assert_eq!(
+            errors[0].code,
+            ErrorCode::InUse {
+                app: Some("AutoCAD".into())
+            }
+        );
+        assert_eq!(errors[4].code, ErrorCode::InUse { app: None });
+    }
+
+    #[test]
+    fn names_a_few_holders_and_stops_at_a_failed_lookup() {
+        let mut many: Vec<JerryError> = (0..HOLDERS_NAMED + 5)
+            .map(|n| JerryError::new(ErrorCode::InUse { app: None }).at(format!(r"C:\{n}")))
+            .collect();
+        let mut lookups = 0;
+        name_holders(&mut many, |_| {
+            lookups += 1;
+            Ok(Some("Word".into()))
+        });
+        assert_eq!(lookups, HOLDERS_NAMED);
+        assert_eq!(many[HOLDERS_NAMED].code, ErrorCode::InUse { app: None });
+
+        let mut few: Vec<JerryError> = (0..3)
+            .map(|n| JerryError::new(ErrorCode::InUse { app: None }).at(format!(r"C:\{n}")))
+            .collect();
+        let mut lookups = 0;
+        name_holders(&mut few, |_| {
+            lookups += 1;
+            Err(JerryError::new(ErrorCode::Os { os: 1460 })) // ERROR_TIMEOUT
+        });
+        assert_eq!(lookups, 1, "a timeout ends the naming");
     }
 
     #[test]

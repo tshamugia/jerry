@@ -8,6 +8,7 @@ use jerry_core::rename::rename as rename_path;
 use jerry_core::{ErrorCode, JerryError};
 use tauri::{AppHandle, Manager};
 
+use crate::delete::Deleting;
 use crate::jobs;
 use crate::listing::Listings;
 
@@ -32,8 +33,9 @@ pub async fn create_folder(
 
 /// Renames entry `entry` of listing `listing` to `name`, in the same folder. A change of case
 /// only works too. Fails with `InvalidName` for a name Windows doesn't allow (no path) or another
-/// item there has (its path), never replacing it; with `InUse` or `AccessDenied` when Windows
-/// refuses; with `NotFound` when the entry is gone.
+/// item there has (its path), never replacing it; with `InUse` (naming the program that holds
+/// it, when Windows knows) or `AccessDenied` when Windows refuses; with `NotFound` when the entry
+/// is gone.
 #[tauri::command]
 #[specta::specta]
 pub async fn rename(
@@ -43,8 +45,12 @@ pub async fn rename(
     name: String,
 ) -> Result<(), JerryError> {
     let listings = app.state::<Listings>().inner().clone();
+    let deleting = app.state::<Deleting>().inner().clone();
     jobs::background("rename", move || {
-        rename_entry(&listings, listing, entry, &name)
+        rename_entry(&listings, listing, entry, &name).map_err(|mut error| {
+            deleting.name_holders([&mut error]);
+            error
+        })
     })
     .await
 }
@@ -69,6 +75,8 @@ fn rename_entry(
         .ok_or_else(|| JerryError::new(ErrorCode::NotFound))?;
     rename_path(&path, name)?;
     tracing::info!("renamed");
+    // Search results don't watch their folders: they follow Jerry's own renames.
+    listings.results_renamed(&path, &path.with_file_name(name));
     Ok(())
 }
 

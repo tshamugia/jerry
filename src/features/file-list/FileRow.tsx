@@ -6,6 +6,7 @@ import { Attribute } from "../../stores/entries";
 import { RenameField } from "../rename/RenameField";
 import { NUMERIC, WIDTH_CLASS } from "./cells";
 import { dateText, extensionOf, nameText, sizeCell, typeName } from "./format";
+import { cutClass, dimClass, FOCUS_RING, fillClass } from "./look";
 
 export interface FileRowProps {
   id: number;
@@ -18,7 +19,16 @@ export interface FileRowProps {
   /** The columns that show, in order. */
   columns: readonly ColumnId[];
   name: string;
+  /**
+   * Search results: the folder the entry is in, as display text (the Location column's tooltip),
+   * and as the column shows it, from the folder searched down.
+   */
+  location: string | undefined;
+  locationShown: string | undefined;
   size: number;
+  /** A folder's size from Calculate size (#74), as its Size cell shows it, and the cell's tooltip. */
+  calculatedSize?: string;
+  calculatedTitle?: string;
   modified: number;
   created: number;
   attributes: number;
@@ -58,12 +68,10 @@ export const FileRow = memo(function FileRow(props: FileRowProps) {
     cut,
   } = props;
   const folder = (attributes & Attribute.directory) !== 0;
-  const background = selected ? (activePane ? "bg-sel" : "bg-sel-inactive") : "hover:bg-hover";
+  const background = fillClass(selected, activePane);
   // The cells, not the row: the selection's tint stays as it is.
-  const faded = cut && !editing ? "opacity-50" : "";
-  const focus = focused
-    ? "group-focus-visible:-outline-offset-2 group-focus-visible:outline-2 group-focus-visible:outline-focus"
-    : "";
+  const faded = cutClass(cut, editing);
+  const focus = focused ? FOCUS_RING : "";
   return (
     <div
       id={`${idPrefix}${id}`}
@@ -82,6 +90,7 @@ export const FileRow = memo(function FileRow(props: FileRowProps) {
           <div
             key={column}
             role="gridcell"
+            title={cellTitle(column, props)}
             className={`${WIDTH_CLASS[column]} truncate text-fg-2 text-small ${faded} ${at === 0 ? "" : "pl-2"} ${column === "size" ? "text-right" : ""} ${NUMERIC.has(column) ? "tabular-nums" : ""}`}
           >
             {cellText(column, props, folder)}
@@ -102,8 +111,7 @@ function NameCell({
   first,
   faded,
 }: FileRowProps & { folder: boolean; first: boolean; faded: string }) {
-  // Hidden and system entries show only with "Show hidden" on, dimmed.
-  const dimmed = (attributes & (Attribute.hidden | Attribute.system)) !== 0 ? "opacity-60" : "";
+  const dimmed = dimClass(attributes);
   return (
     <div
       role="gridcell"
@@ -134,6 +142,11 @@ function NameCell({
   );
 }
 
+function cellTitle(column: ColumnId, row: FileRowProps): string | undefined {
+  if (column === "location") return row.location;
+  return column === "size" ? row.calculatedTitle : undefined;
+}
+
 function cellText(column: ColumnId, row: FileRowProps, folder: boolean): string {
   switch (column) {
     case "modified":
@@ -143,9 +156,11 @@ function cellText(column: ColumnId, row: FileRowProps, folder: boolean): string 
     case "type":
       return typeName(row.name, folder);
     case "size":
-      return sizeCell(row.size, folder);
+      return row.calculatedSize ?? sizeCell(row.size, folder);
     case "extension":
       return extensionOf(row.name, folder);
+    case "location":
+      return row.locationShown ?? "";
     case "name":
       return row.name;
   }

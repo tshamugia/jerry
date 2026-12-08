@@ -7,8 +7,14 @@ import { DevPanel } from "../features/dev/DevPanel";
 import { PaneList } from "../features/file-list/PaneList";
 import { OpenManyDialog } from "../features/navigation/OpenManyDialog";
 import { ShellDialog } from "../features/navigation/ShellDialog";
+import { PropertiesDialog } from "../features/properties/PropertiesDialog";
 import { RenameDialogs } from "../features/rename/RenameDialogs";
+import { SearchDialog } from "../features/search/SearchDialog";
 import { SelectByPattern } from "../features/selection/SelectByPattern";
+import { ConflictDialog } from "../features/transfers/ConflictDialog";
+import { StartDialog } from "../features/transfers/StartDialog";
+import { TransferToDialog } from "../features/transfers/TransferToDialog";
+import { UnfinishedNotice } from "../features/transfers/UnfinishedNotice";
 import { UpdateNotice } from "../features/updates/UpdateNotice";
 import { commands } from "../ipc";
 import { useAppearance } from "../stores/appearance";
@@ -48,10 +54,16 @@ export function App() {
       <Frame settings={settings} left={left} right={right} previewContent={dev} />
       <ShortcutTable />
       <SelectByPattern />
+      <SearchDialog />
       <OpenManyDialog />
       <DeleteDialog />
+      <TransferToDialog />
+      <StartDialog />
+      <PropertiesDialog />
+      <ConflictDialog />
       <RenameDialogs />
       <Toasts>
+        <UnfinishedNotice />
         <UpdateNotice />
       </Toasts>
       <ClipboardDialog />

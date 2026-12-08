@@ -6,6 +6,7 @@ import {
   pasteEntries,
 } from "../features/clipboard/clipboard";
 import { canDelete, startDelete } from "../features/delete/flow";
+import { showView } from "../features/file-list/view";
 import { focusFilter } from "../features/filter/focus";
 import { canEditAddress, editAddress } from "../features/navigation/address";
 import {
@@ -32,6 +33,14 @@ import {
   openInTerminal,
   showInExplorer,
 } from "../features/navigation/shell";
+import { togglePreview } from "../features/preview/commands";
+import { canShowProperties, showProperties } from "../features/properties/flow";
+import {
+  calculateChosenSizes,
+  canCalculateSize,
+  canStopCalculating,
+  stopChosenSizes,
+} from "../features/properties/sizes";
 import {
   canCreateFolder,
   cancelRename,
@@ -41,6 +50,14 @@ import {
   saveRename,
   startRename,
 } from "../features/rename/rename";
+import {
+  canOpenContainingFolder,
+  canSearch,
+  canStopSearch,
+  openContainingFolder,
+  openSearch,
+  stopSearch,
+} from "../features/search/search";
 import {
   clearSelection,
   invertSelection,
@@ -60,6 +77,13 @@ import {
   reopenTab,
   showTab,
 } from "../features/tabs/commands";
+import {
+  canTransfer,
+  canTransferToOtherPane,
+  duplicate,
+  openTransferTo,
+  transferToOtherPane,
+} from "../features/transfers/start";
 import { openOverlay } from "../stores/overlay";
 import { toggleDensity, toggleHidden, useSettings } from "../stores/settings";
 import { strings } from "../strings";
@@ -235,16 +259,65 @@ export const COMMANDS: readonly Command[] = [
     enabled: canOpenInOtherPane,
     run: sameFolderInOtherPane,
   },
-  { id: "copyToOtherPane", group: "panes", keys: ["F5"], context: "list" },
-  { id: "moveToOtherPane", group: "panes", keys: ["F6"], context: "list" },
-  { id: "copyTo", group: "panes", keys: ["Shift+F5"], context: "list" },
-  { id: "moveTo", group: "panes", keys: ["Shift+F6"], context: "list" },
+  {
+    id: "copyToOtherPane",
+    group: "panes",
+    keys: ["F5"],
+    context: "list",
+    enabled: canTransferToOtherPane,
+    run: () => void transferToOtherPane("copy"),
+  },
+  {
+    id: "moveToOtherPane",
+    group: "panes",
+    keys: ["F6"],
+    context: "list",
+    enabled: canTransferToOtherPane,
+    run: () => void transferToOtherPane("move"),
+  },
+  {
+    id: "copyTo",
+    group: "panes",
+    keys: ["Shift+F5"],
+    context: "list",
+    enabled: canTransfer,
+    run: () => void openTransferTo("copy"),
+  },
+  {
+    id: "moveTo",
+    group: "panes",
+    keys: ["Shift+F6"],
+    context: "list",
+    enabled: canTransfer,
+    run: () => void openTransferTo("move"),
+  },
   { id: "comparePanes", group: "panes", keys: ["Ctrl+F9"], context: "global" },
 
   // View.
-  { id: "detailsView", group: "view", keys: ["Ctrl+Shift+1"], context: "global" },
-  { id: "listView", group: "view", keys: ["Ctrl+Shift+2"], context: "global" },
-  { id: "gridView", group: "view", keys: ["Ctrl+Shift+3"], context: "global" },
+  {
+    id: "detailsView",
+    group: "view",
+    keys: ["Ctrl+Shift+1"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("details"),
+  },
+  {
+    id: "listView",
+    group: "view",
+    keys: ["Ctrl+Shift+2"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("list"),
+  },
+  {
+    id: "gridView",
+    group: "view",
+    keys: ["Ctrl+Shift+3"],
+    context: "global",
+    enabled: hasTab,
+    run: showView("grid"),
+  },
   {
     id: "toggleHidden",
     group: "view",
@@ -261,7 +334,14 @@ export const COMMANDS: readonly Command[] = [
     enabled: settingsLoaded,
     run: toggleSidebar,
   },
-  { id: "togglePreview", group: "view", keys: ["Alt+P"], context: "global" },
+  {
+    id: "togglePreview",
+    group: "view",
+    keys: ["Alt+P"],
+    context: "global",
+    enabled: settingsLoaded,
+    run: togglePreview,
+  },
   {
     id: "toggleDensity",
     group: "view",
@@ -314,7 +394,14 @@ export const COMMANDS: readonly Command[] = [
     enabled: canRename,
     run: startRename,
   },
-  { id: "duplicate", group: "files", keys: ["Ctrl+D"], context: "list" },
+  {
+    id: "duplicate",
+    group: "files",
+    keys: ["Ctrl+D"],
+    context: "list",
+    enabled: canTransfer,
+    run: () => void duplicate(),
+  },
   {
     id: "recycle",
     group: "files",
@@ -331,7 +418,31 @@ export const COMMANDS: readonly Command[] = [
     enabled: canDelete,
     run: () => void startDelete(true),
   },
-  { id: "properties", group: "files", keys: ["Alt+Enter"], context: "list" },
+  {
+    id: "properties",
+    group: "files",
+    keys: ["Alt+Enter"],
+    context: "list",
+    enabled: canShowProperties,
+    run: () => void showProperties(),
+  },
+  // No shortcuts in the PRD: the context menu has them on folders, and the palette (v1.0).
+  {
+    id: "calculateSize",
+    group: "files",
+    keys: [],
+    context: "list",
+    enabled: canCalculateSize,
+    run: calculateChosenSizes,
+  },
+  {
+    id: "stopCalculateSize",
+    group: "files",
+    keys: [],
+    context: "list",
+    enabled: canStopCalculating,
+    run: stopChosenSizes,
+  },
   {
     id: "copyPath",
     group: "files",
@@ -422,8 +533,32 @@ export const COMMANDS: readonly Command[] = [
 
   // Search.
   { id: "filter", group: "search", keys: ["Ctrl+F"], context: "global", run: focusFilter },
-  { id: "search", group: "search", keys: ["Ctrl+Shift+F"], context: "global" },
-  { id: "openFileLocation", group: "search", keys: ["Ctrl+Shift+E"], context: "list" },
+  {
+    id: "search",
+    group: "search",
+    keys: ["Ctrl+Shift+F"],
+    context: "global",
+    enabled: canSearch,
+    run: openSearch,
+  },
+  // Search results only: the folder of each chosen result, in a new tab, with it selected.
+  {
+    id: "openFileLocation",
+    group: "search",
+    keys: ["Ctrl+Shift+E"],
+    context: "list",
+    enabled: canOpenContainingFolder,
+    run: openContainingFolder,
+  },
+  // No shortcut in the PRD: the results bar has the button, and the palette (v1.0).
+  {
+    id: "stopSearch",
+    group: "search",
+    keys: [],
+    context: "global",
+    enabled: canStopSearch,
+    run: stopSearch,
+  },
 
   // Preview.
   { id: "quickLook", group: "preview", keys: ["Space"], context: "list" },

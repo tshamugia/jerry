@@ -2,11 +2,17 @@
 
 import type { SortColumn } from "../ipc";
 import { clipboardStrings } from "./clipboard";
+import { copyingStrings } from "./copying";
 import { deleteStrings } from "./delete";
+import { errorStrings } from "./errors";
+import { previewStrings } from "./preview";
+import { propertiesStrings } from "./properties";
 import { renameStrings } from "./rename";
+import { searchStrings } from "./search";
 import { sessionStrings } from "./session";
 import { shellStrings } from "./shell";
 import { sidebarStrings } from "./sidebar";
+import { transferStrings } from "./transfers";
 import { updateStrings } from "./updates";
 
 const integer = new Intl.NumberFormat("en-US");
@@ -20,6 +26,7 @@ const sortColumns: Record<SortColumn, string> = {
   size: "Size",
   created: "Date created",
   extension: "Extension",
+  location: "Location",
 };
 
 export const strings = {
@@ -95,7 +102,7 @@ export const strings = {
     open: "Open all",
     cancel: "Cancel",
   },
-  /** A pane's file list (Details view). */
+  /** A pane's file list, in every view. */
   fileList: {
     files: (pane: string) => `${pane} files`,
     columns: sortColumns,
@@ -112,7 +119,8 @@ export const strings = {
     empty: "This folder is empty. Drop files here",
     noMatch: "No items match the filter",
     loading: "Loading…",
-    retry: "Retry",
+    /** A drag out of the list that couldn't start; the error says why. */
+    dragFailed: "Couldn't drag the files",
     /**
      * The list's context menu (right click, Shift+F10, the Menu key): on the selected items, or
      * on the folder itself (empty space). Its commands bring their titles and shortcuts.
@@ -209,6 +217,8 @@ export const strings = {
     recycle: "Move to Recycle Bin",
     deletePermanently: "Delete permanently",
     properties: "Properties",
+    calculateSize: "Calculate size",
+    stopCalculateSize: "Stop calculating size",
     copyPath: "Copy path",
     copyName: "Copy name",
     openInTerminal: "Open in Terminal",
@@ -223,6 +233,7 @@ export const strings = {
     filter: "Filter",
     search: "Search",
     openFileLocation: "Open file location",
+    stopSearch: "Stop search",
     quickLook: "Quick Look",
     undo: "Undo",
     redo: "Redo",
@@ -254,18 +265,29 @@ export const strings = {
   },
   /** Deleting (Del, Shift+Del). */
   deleting: deleteStrings,
+  /** Properties (Alt+Enter) and Calculate size. */
+  properties: propertiesStrings,
   /** New folder (Ctrl+Shift+N) and inline rename (F2). */
   rename: renameStrings,
   /** Session restore and its toasts. */
   session: sessionStrings,
   /** Copy, Cut, Paste, Copy path, Copy name. */
   clipboard: clipboardStrings,
+  copying: copyingStrings,
   /** Show in Explorer, Open in Terminal. */
   shell: shellStrings,
   /** The sidebar: places, drives, network locations, Recycle Bin. */
   sidebar: sidebarStrings,
   /** The notice about a new version (#46). */
   updates: updateStrings,
+  /** Copying and moving: the transfer queue and what a Jerry before left (v0.2). */
+  transfers: transferStrings,
+  /** What to do about an error: the next steps' buttons. */
+  errors: errorStrings,
+  /** Deep search (Ctrl+Shift+F) and its results tabs. */
+  search: searchStrings,
+  /** The preview panel (Alt+P). */
+  preview: previewStrings,
   /** Select by pattern (Ctrl+Shift+A). */
   selectByPattern: {
     title: "Select by pattern",
@@ -302,6 +324,9 @@ export const strings = {
     toggleFolderViews: "Toggle folder views",
     /** "Keep Jerry running in the background" (#43) until the Settings window (#82). */
     toggleKeepRunning: "Toggle keep running",
+    /** The default view (#68) until the Settings window (#82). */
+    nextDefaultView: "Next default view",
+    defaultView: (view: string) => `New tabs and folders without their own view open in ${view}.`,
     sessionSettings: (
       startFolder: string | undefined,
       folderViews: boolean,
@@ -403,4 +428,12 @@ export const strings = {
   },
 } as const;
 
-export { errorText, fileName, sizeText } from "./errors";
+export {
+  driveOf,
+  errorText,
+  fileName,
+  folderErrorText,
+  type NextStep,
+  nextSteps,
+  sizeText,
+} from "./errors";

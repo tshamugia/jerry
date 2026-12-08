@@ -3,10 +3,10 @@
 //! text. Entries come by id from an open listing; paths stay here.
 //!
 //! The OLE work is `jerry_win::clipboard`'s, on the main thread (`jobs::on_main`, ADR-0002).
-//! Paste reads the clipboard there, and the Shell copies or moves on a thread of its own with
-//! Windows' progress window (`jerry_win::paste`, v0.1). `clipboard:changed` goes to every window on
-//! every clipboard change: Jerry's cut shows dimmed while the clipboard holds it
-//! (`clipboard_cut_entries`).
+//! Paste reads the clipboard there and hands the files to Jerry's transfer queue (#54), as a copy
+//! or, after a cut, a move: its conflicts, progress and summary are the queue's, as for F5.
+//! `clipboard:changed` goes to every window on every clipboard change: Jerry's cut shows dimmed
+//! while the clipboard holds it (`clipboard_cut_entries`).
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -15,17 +15,18 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use jerry_core::delete::takes_system_folder;
-use jerry_core::path::plain_path;
+use jerry_core::path::{long_path, plain_path};
+use jerry_core::transfer::{Job, Kind};
 use jerry_core::{ErrorCode, JerryError};
 use jerry_win::clipboard::{self, Op};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
 use crate::jobs;
 use crate::listing::Listings;
-use crate::title_bar::hwnd;
+use crate::transfers::Transfers;
 
 /// `FILE_ATTRIBUTE_DIRECTORY`.
 const DIRECTORY: u32 = 0x10;
@@ -80,51 +81,64 @@ pub async fn clipboard_copy(
     jobs::on_main("clipboard copy", move || clipboard::put_files(&paths, op)).await
 }
 
-/// Paste (Ctrl+V): copies the files on the clipboard, or moves them after a Cut, whoever put them
-/// there, into the folder of listing `listing`, or into its subfolder `into` (an entry that is a
-/// file pastes into the listing's folder). Windows shows the progress and its own messages over
-/// this window; a name that is taken gets a new one, never replaced (`jerry_win::paste`). After a
-/// cut, the clipboard is emptied as Explorer does. Nothing on the clipboard but text or an image:
-/// nothing happens. A cut that would move a system folder fails with `AccessDenied` (data safety
-/// rule 6).
+/// Paste (Ctrl+V): queues a copy of the files on the clipboard, or a move after a Cut, whoever
+/// put them there, into the folder of listing `listing`, or into its subfolder `into` (an entry
+/// that is a file pastes into the listing's folder), and returns the job's id. The transfer queue
+/// does the rest: a name that is taken is a conflict the user answers, never replaced unasked.
+/// Once a cut's move is queued, the clipboard is emptied as Explorer does after pasting a cut, so
+/// a second Paste doesn't move the same files again. Nothing on the clipboard but text or an image:
+/// nothing happens (null). A cut that would move a system folder fails with `AccessDenied` (data
+/// safety rule 6).
 #[tauri::command]
 #[specta::specta]
 pub async fn clipboard_paste(
     app: AppHandle,
-    window: WebviewWindow,
     listing: u32,
     into: Option<u32>,
-) -> Result<(), JerryError> {
+) -> Result<Option<u32>, JerryError> {
     let destination = destination(&app.state::<Listings>(), listing, into)?;
     let Some(files) = jobs::on_main("clipboard read", clipboard::read_files).await? else {
         tracing::debug!("no files on the clipboard to paste");
-        return Ok(());
+        return Ok(None);
     };
-    let (sources, op) = (files.paths.clone(), files.op);
-    let owner = hwnd(&window).ok();
-    let pasted = jobs::background("paste", move || {
-        if op == Op::Cut {
-            refuse_system_folders(&sources)?;
-        }
-        jerry_win::paste::paste(owner, sources, destination, op)
-            .recv()
-            .unwrap_or_else(|_| Err(JerryError::internal()))
+    let transfers = app.state::<Transfers>().inner().clone();
+    let (paths, op) = (files.paths.clone(), files.op);
+    let id = jobs::background("paste", move || {
+        let job = paste_job(&paths, op, destination)?;
+        Ok(transfers.enqueue(job))
     })
     .await?;
-    tracing::info!(
-        files = files.paths.len(),
-        ?op,
-        aborted = pasted.aborted,
-        "pasted"
-    );
-    if op == Op::Cut && !pasted.aborted {
+    tracing::info!(id, files = files.paths.len(), ?op, "paste queued");
+    if op == Op::Cut {
         jobs::on_main("clipboard finish cut", move || {
             clipboard::finish_cut(&files);
             Ok(())
         })
         .await?;
     }
-    Ok(())
+    Ok(Some(id))
+}
+
+/// The job that pastes `paths` (the clipboard's, as written there) into `destination`: a move
+/// after a cut (`op`), else a copy. A cut that takes a system folder with it is refused.
+fn paste_job(paths: &[PathBuf], op: Op, destination: PathBuf) -> Result<Job, JerryError> {
+    let kind = match op {
+        Op::Cut => {
+            refuse_system_folders(paths)?;
+            Kind::Move
+        }
+        Op::Copy => Kind::Copy,
+    };
+    let sources = paths
+        .iter()
+        .map(|path| long_path(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Job {
+        kind,
+        sources,
+        destination,
+        names: Vec::new(),
+    })
 }
 
 /// Copy path (Ctrl+Shift+C) or Copy name (Ctrl+Alt+C): puts the full paths, or the names, of
@@ -155,7 +169,12 @@ pub async fn clipboard_cut_entries(app: AppHandle, listing: u32) -> Result<Vec<u
     jobs::background("clipboard cut entries", move || {
         let cut = clipboard::cut_paths();
         let Some(folder) = listings.folder(listing) else {
-            return Ok(Vec::new());
+            // Search results: by their paths.
+            let cut: HashSet<PathBuf> = cut.into_iter().collect();
+            return Ok(listings
+                .results(listing)
+                .map(|results| results.entries_at(&cut))
+                .unwrap_or_default());
         };
         let names: HashSet<Vec<u16>> = cut
             .iter()
@@ -182,7 +201,7 @@ pub fn flush_on_exit() {
 }
 
 /// The exact paths of entries `entries` of listing `listing`.
-fn paths_of(
+pub(crate) fn paths_of(
     listings: &Listings,
     listing: u32,
     entries: &[u32],
@@ -276,6 +295,38 @@ mod tests {
         assert_eq!(
             lines(&paths[..1], CopyText::Name),
             OsString::from("ნახაზი — სართული 1.dwg")
+        );
+    }
+
+    #[test]
+    fn paste_queues_a_copy_or_after_a_cut_a_move_of_the_exact_paths() {
+        let destination = PathBuf::from(r"\\?\D:\არქივი");
+        let paths = [
+            PathBuf::from(r"C:\Work\ნახაზი.dwg"),
+            PathBuf::from(r"\\server\share\ხარჯთაღრიცხვა.pdf"),
+        ];
+        let copy = paste_job(&paths, Op::Copy, destination.clone()).expect("a job");
+        assert_eq!(copy.kind, Kind::Copy);
+        assert_eq!(
+            copy.sources,
+            [
+                PathBuf::from(r"\\?\C:\Work\ნახაზი.dwg"),
+                PathBuf::from(r"\\?\UNC\server\share\ხარჯთაღრიცხვა.pdf"),
+            ]
+        );
+        assert_eq!(copy.destination, destination);
+        assert!(copy.names.is_empty(), "they keep their names");
+        let cut = paste_job(&paths, Op::Cut, destination.clone()).expect("a job");
+        assert_eq!(cut.kind, Kind::Move);
+
+        let windows = jerry_win::folders::system_folders()
+            .first()
+            .cloned()
+            .expect("Windows' folder");
+        let refused = paste_job(&[windows], Op::Cut, destination.clone());
+        assert_eq!(
+            refused.err().map(|error| error.code),
+            Some(ErrorCode::AccessDenied)
         );
     }
 

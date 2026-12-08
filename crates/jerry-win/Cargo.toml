@@ -11,7 +11,9 @@ publish.workspace = true
 jerry-core = { workspace = true }
 tracing = { workspace = true }
 windows = { workspace = true, features = [
+    "Data_Xml_Dom",
     "Foundation",
+    "UI_Notifications",
     "UI_ViewManagement",
     "Wdk_System_SystemServices",
     "Win32_Graphics_Dwm",
@@ -19,6 +21,7 @@ windows = { workspace = true, features = [
     "Win32_Graphics_Imaging",
     "Win32_NetworkManagement_WNet",
     "Win32_Security",
+    "Win32_Storage_EnhancedStorage",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
@@ -29,14 +32,18 @@ windows = { workspace = true, features = [
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Registry",
+    "Win32_System_RestartManager",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_Variant",
     "Win32_System_WindowsProgramming",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Notifications",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
 # For `#[implement]` (COM callbacks): see the workspace `Cargo.toml`.
@@ -44,6 +51,11 @@ windows-core = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# A fake OneDrive for the thumbnail test: a Cloud Files sync root with online-only files.
+windows = { workspace = true, features = [
+    "Win32_Storage_CloudFilters",
+    "Win32_System_CorrelationVector",
+] }
 
 [lints]
 workspace = true

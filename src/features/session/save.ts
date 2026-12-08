@@ -1,4 +1,5 @@
 import { commands, type PaneSave, type SessionSave } from "../../ipc";
+import { withoutLocation } from "../../stores/columns";
 import { tabById, useTabs } from "../../stores/tabs";
 import { type PaneSide, useWindow } from "../../stores/window";
 
@@ -28,7 +29,7 @@ export function saveSession(): () => void {
     }
   };
 
-  // Every tab's history, and its folder's sort and columns (not every batch it receives).
+  // Every tab's history, and its folder's view, sort and columns (not every batch it receives).
   const watched = new Map<number, () => void>();
   const watchTabs = () => {
     const { left, right } = useTabs.getState();
@@ -38,7 +39,13 @@ export function saveSession(): () => void {
       if (tab && !watched.has(id)) {
         const stopHistory = tab.store.subscribe(queue);
         const stopLook = tab.folder.store.subscribe((state, before) => {
-          if (state.sort !== before.sort || state.columns !== before.columns) queue();
+          if (
+            state.view !== before.view ||
+            state.sort !== before.sort ||
+            state.columns !== before.columns
+          ) {
+            queue();
+          }
         });
         watched.set(id, () => {
           stopHistory();
@@ -84,14 +91,20 @@ export function snapshot(): SessionSave {
       if (id === active) {
         shown = saved.length;
       }
-      const { sort, columns } = tab.folder.store.getState();
+      const state = tab.folder.store.getState();
+      // Search results aren't kept (#66): their step comes back as the folder searched.
+      const columns = withoutLocation(state.columns);
+      const sort =
+        state.sort.column === "location" ? { ...state.sort, column: "name" as const } : state.sort;
       saved.push({
         pinned,
-        history: history.map(({ folder, focus }) => ({ folder, focus: focus ?? null })),
+        history: history.map(({ folder, focus, search }) => ({
+          folder,
+          focus: search ? null : (focus ?? null),
+        })),
         index: Math.max(index, 0),
-        // v0.1 shows only Details (List and Grid come in v0.3).
         view: {
-          view: "details",
+          view: state.view,
           sort,
           columns: {
             order: [...columns.order],

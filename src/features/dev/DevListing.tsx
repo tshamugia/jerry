@@ -12,8 +12,6 @@ import { afterNextPaint } from "./paint";
 import { type ScrollResult, scrollTest } from "./scrollTest";
 
 const SYNTH_SIZES = [1_000, 10_000, 100_000] as const;
-/** Comfortable density, if the token can't be read. */
-const FALLBACK_ROW_PX = 30;
 
 /** One listing's timings, in ms from just before `listing_open` is invoked. */
 export interface ListingTimings {
@@ -110,8 +108,8 @@ declare global {
  * Dev builds only: opens a folder (or a synthetic one) in the active pane's file list and times
  * it (the PRD's "1 000 items shown < 0.2 s" and "100 000 items: first rows < 0.3 s"), times
  * re-sorts ("sort < 100 ms"), quick filter keys ("100 000 names in one frame") and scrolls the
- * list from top to bottom ("60 fps"). The list is the real Details view, so the numbers are its
- * own. Changes made in Explorer show as a live line.
+ * list from end to end ("60 fps"). The list is the real one, in the tab's view, so the numbers
+ * are its own. Changes made in Explorer show as a live line.
  */
 export function DevListing() {
   const pane = useWindow((state) => state.activePane);
@@ -160,7 +158,7 @@ function TabListing({ tab, pane }: { tab: Tab; pane: PaneSide }) {
       return undefined;
     }
     setStatus(strings.dev.scrolling);
-    const result = await scrollTest(viewport, rowPx(), durationMs);
+    const result = await scrollTest(viewport, count, durationMs);
     setStatus(strings.dev.scrolled(result));
     return result;
   };
@@ -231,12 +229,6 @@ function TabListing({ tab, pane }: { tab: Tab; pane: PaneSide }) {
   );
 }
 
-/** The row height of the current density, from the design tokens. */
-function rowPx(): number {
-  const token = getComputedStyle(document.documentElement).getPropertyValue("--jerry-row-h");
-  return Number.parseFloat(token) || FALLBACK_ROW_PX;
-}
-
 const sameSort = (a: Sort, b: Sort) =>
   a.column === b.column && a.descending === b.descending && a.foldersFirst === b.foldersFirst;
 
@@ -273,7 +265,7 @@ async function timeListing(tab: Tab, target: ListingTarget): Promise<ListingOutc
             Promise.all([firstPaint ?? donePaint, donePaint]).then(([first, all]) => ({
               status: "ok",
               timings: {
-                count: message.count,
+                count: "count" in message ? message.count : message.found,
                 batches,
                 firstBatchMs,
                 firstPaintMs: first - started,

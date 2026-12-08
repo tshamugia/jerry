@@ -14,14 +14,16 @@
 //! asked. What went to the Recycle Bin is kept in memory for Undo (#56).
 
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use jerry_core::delete::{
     Tally, delete_permanently as delete_for_good, measure, takes_system_folder,
 };
+use jerry_core::error::name_holders;
 use jerry_core::{ErrorCode, JerryError};
+use jerry_win::holders::{HOLDER_TIMEOUT, holder};
 use jerry_win::recycle::{Outcome, RECYCLE_TIMEOUT, recycle};
 use jerry_win::shell_pool::ShellPool;
 use serde::Serialize;
@@ -64,7 +66,8 @@ pub struct DeleteFailure {
     pub error: JerryError,
 }
 
-/// An item Del sent to the Recycle Bin: where it was and where it is now. Undo (#56) puts it back.
+/// An item Del or a transfer's Replace sent to the Recycle Bin: where it was and where it is now.
+/// Undo (#56) puts it back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recycled {
     pub original: PathBuf,
@@ -84,6 +87,8 @@ struct Inner {
     measures: Mutex<HashMap<u32, Arc<AtomicBool>>>,
     /// What each recycle sent to the Recycle Bin, newest last.
     recycled: Mutex<VecDeque<Vec<Recycled>>>,
+    /// The files transfers' Replace sent to the Recycle Bin, newest last.
+    replaced: Mutex<VecDeque<Recycled>>,
     /// Windows' system folders (`jerry_win::folders::system_folders`), read once.
     system: OnceLock<Vec<PathBuf>>,
 }
@@ -94,11 +99,65 @@ impl Deleting {
         lock(&self.0.recycled).iter().cloned().collect()
     }
 
+    /// The last files transfers replaced, as they went to the Recycle Bin, oldest first. Undo
+    /// (#56) puts them back.
+    pub fn replaced(&self) -> Vec<Recycled> {
+        lock(&self.0.replaced).iter().cloned().collect()
+    }
+
     fn shell(&self) -> &ShellPool {
         self.0.shell.get_or_init(ShellPool::new)
     }
 
-    fn system(&self) -> &[PathBuf] {
+    /// The program that has `path` open (Restart Manager), on this pool, waiting at most
+    /// `HOLDER_TIMEOUT`: call it on a background thread. For `InUse` errors of transfers,
+    /// deletes and renames.
+    pub fn holder(&self, path: &Path) -> Result<Option<String>, JerryError> {
+        let path = path.to_owned();
+        self.shell()
+            .run("holder", HOLDER_TIMEOUT, move || holder(&path))
+    }
+
+    /// Names the programs holding the files of `errors` that are `InUse` (the first few). Blocks:
+    /// call it on a background thread.
+    pub fn name_holders<'a>(&self, errors: impl IntoIterator<Item = &'a mut JerryError>) {
+        name_holders(errors, |path| self.holder(path));
+    }
+
+    /// Sends `path`, a file a transfer's Replace replaces (#51), to the Recycle Bin on this
+    /// pool, and waits for it: call it on a transfer's thread. `NoRecycleBin` where none takes
+    /// it, and it stays then.
+    pub fn recycle_replaced(&self, path: &Path) -> Result<(), JerryError> {
+        let paths = vec![path.to_owned()];
+        let outcomes = self
+            .shell()
+            .run("replace", RECYCLE_TIMEOUT, move || recycle(&paths))?;
+        match outcomes.into_iter().next() {
+            Some(Outcome::Recycled { in_bin }) => {
+                tracing::info!(
+                    found = in_bin.is_some(),
+                    "a replaced file went to the Recycle Bin"
+                );
+                if let Some(in_bin) = in_bin {
+                    let mut replaced = lock(&self.0.replaced);
+                    if replaced.len() == RECORDED {
+                        replaced.pop_front();
+                    }
+                    replaced.push_back(Recycled {
+                        original: path.to_owned(),
+                        in_bin,
+                    });
+                }
+                Ok(())
+            }
+            Some(Outcome::NoRecycleBin) => Err(JerryError::new(ErrorCode::NoRecycleBin).at(path)),
+            Some(Outcome::Failed(error)) => Err(error),
+            None => Err(JerryError::internal().at(path)),
+        }
+    }
+
+    /// Windows' system folders, which neither a delete nor a move takes unconfirmed.
+    pub fn system(&self) -> &[PathBuf] {
         self.0
             .system
             .get_or_init(jerry_win::folders::system_folders)
@@ -264,6 +323,7 @@ pub async fn delete_recycle(
 ) -> Result<DeleteOutcome, JerryError> {
     let (deleting, listings) = state(&app);
     let guarding = deleting.clone();
+    let results = listings.clone();
     let (found, mut failed) = jobs::background("delete guard", move || {
         let (found, mut failed) = resolve(&listings, listing, &entries);
         let found = guard_system(&guarding, found, system, &mut failed);
@@ -293,10 +353,12 @@ pub async fn delete_recycle(
 
     let mut outcome = DeleteOutcome::default();
     let mut recycled = Vec::new();
+    let mut gone = Vec::new();
     for ((entry, original), result) in found.into_iter().zip(outcomes) {
         match result {
             Outcome::Recycled { in_bin } => {
                 outcome.deleted += 1;
+                gone.push(original.clone());
                 if let Some(in_bin) = in_bin {
                     recycled.push(Recycled { original, in_bin });
                 }
@@ -312,8 +374,27 @@ pub async fn delete_recycle(
         "recycled"
     );
     deleting.record(recycled);
-    outcome.failed = failed;
+    // Search results don't watch their folders: they follow Jerry's own deletes.
+    results.results_removed(&gone);
+    outcome.failed = named(&deleting, failed).await;
     Ok(outcome)
+}
+
+/// `failed` with the programs that hold their files named, where Windows says `InUse` (off
+/// tokio: Restart Manager can take a moment). As they were if that fails.
+async fn named(deleting: &Deleting, failed: Vec<DeleteFailure>) -> Vec<DeleteFailure> {
+    let in_use = |failure: &DeleteFailure| matches!(failure.error.code, ErrorCode::InUse { .. });
+    if !failed.iter().any(in_use) {
+        return failed;
+    }
+    let (naming, unnamed) = (deleting.clone(), failed.clone());
+    jobs::background("name holders", move || {
+        let mut failed = failed;
+        naming.name_holders(failed.iter_mut().map(|failure| &mut failure.error));
+        Ok(failed)
+    })
+    .await
+    .unwrap_or(unnamed)
 }
 
 /// Deletes `entries` of listing `listing` for good, folders with everything in them, past 260
@@ -346,17 +427,23 @@ fn permanently(
     let found = guard_system(deleting, found, system, &mut failed);
     let paths: Vec<PathBuf> = found.iter().map(|(_, path)| path.clone()).collect();
     let mut outcome = DeleteOutcome::default();
-    for ((entry, _), result) in found.into_iter().zip(delete_for_good(&paths)) {
+    let mut gone = Vec::new();
+    for ((entry, path), result) in found.into_iter().zip(delete_for_good(&paths)) {
         match result {
-            Ok(()) => outcome.deleted += 1,
+            Ok(()) => {
+                outcome.deleted += 1;
+                gone.push(path);
+            }
             Err(error) => failed.push(DeleteFailure { entry, error }),
         }
     }
+    listings.results_removed(&gone);
     tracing::info!(
         deleted = outcome.deleted,
         failed = failed.len(),
         "deleted permanently"
     );
+    deleting.name_holders(failed.iter_mut().map(|failure| &mut failure.error));
     outcome.failed = failed;
     outcome
 }
@@ -430,17 +517,19 @@ mod tests {
 
         assert_eq!(outcome.deleted, 2);
         assert!(outcome.no_recycle_bin.is_empty());
-        let failed: Vec<(u32, ErrorCode)> = outcome
+        let failed: Vec<(u32, &ErrorCode)> = outcome
             .failed
             .iter()
-            .map(|failure| (failure.entry, failure.error.code.clone()))
+            .map(|failure| (failure.entry, &failure.error.code))
             .collect();
-        assert_eq!(
-            failed,
-            [
-                (999, ErrorCode::NotFound),
-                (ids["დაკავებული.xlsx"], ErrorCode::InUse { app: None }),
-            ]
+        assert_eq!(failed.len(), 2);
+        assert_eq!(failed[0], (999, &ErrorCode::NotFound));
+        assert_eq!(failed[1].0, ids["დაკავებული.xlsx"]);
+        // This test holds the file, and Restart Manager names it.
+        assert!(
+            matches!(failed[1].1, ErrorCode::InUse { app: Some(app) } if !app.is_empty()),
+            "{:?}",
+            failed[1].1
         );
         assert!(!folder.exists());
         assert!(locked.exists());

@@ -8,32 +8,48 @@
  *   with (an unknown command, a bad argument) is a bug and is thrown. Show the error with
  *   `errorText` from `src/strings`.
  * - Streams (`Channel`): `stream(onMessage)`; binary messages start with `messageHeader`. Folder
- *   listings: `openListing`, kept live by diffs and re-sorted with its `sort`.
+ *   listings: `openListing`, kept live by diffs and re-sorted with its `sort`. Deep search:
+ *   `startSearch`, its results kept for the tab like a listing.
  * - Events (`emit` from Rust to all windows): `subscribe(events.*, handler)`. The page only
  *   listens; it never emits.
  * - Custom protocols: `protocolUrl("icon", key)` for an `<img src>`; icons through
- *   `entryIconUrl`, `typeIconUrl`, `driveIconUrl` and `placeIconUrl`.
+ *   `entryIconUrl`, `typeIconUrl`, `driveIconUrl` and `placeIconUrl`, thumbnails through
+ *   `entryThumbUrl` and `conflictThumbUrl` (shown with `ui/Thumbnail`), and the file in preview
+ *   through `previewAssetUrl` (`openPreview`).
  */
 
 export type {
   Accent,
   Appearance,
+  AttributeChange,
+  AttributesFailure,
+  AttributesOutcome,
   CaptionButton,
   CaptionButtonRect,
   ClickToOpen,
+  ConflictAnswer,
+  ConflictChoice,
+  ConflictItem,
   CopyText,
   Crumb,
+  DateFilter,
+  DateRange,
   DeleteFailure,
   DeleteOutcome,
   Density,
   DragAction,
+  DragThreshold,
   Drive,
   DriveKind,
   DriveList,
+  EntryAttributes,
+  EntryDetails,
+  EntrySize,
   ErrorCode,
   Favorite,
   FavoriteGroup,
   FavoriteList,
+  FileType,
   FolderView,
   FrameState,
   HistoryFolder,
@@ -47,12 +63,20 @@ export type {
   PaneRestore,
   PaneSave,
   PlaceName,
+  PreviewProperties,
   RecentFolder,
   ResolvedPath,
+  SavedSearch,
+  SearchIn,
+  SearchItems,
+  SearchOpened,
+  SearchQuery,
   SessionRestore,
   SessionSave,
   Settings,
   SidebarPlace,
+  Size,
+  SizeRange,
   Sort,
   SortColumn,
   Space,
@@ -61,6 +85,15 @@ export type {
   TabSave,
   Tally,
   Theme,
+  TransferAction,
+  TransferConflict,
+  TransferEnded,
+  TransferFailure,
+  TransferJob,
+  TransferKind,
+  TransferList,
+  TransferProgress,
+  TransferState,
   UpdateOffer,
   UpdateStage,
   View,
@@ -92,4 +125,26 @@ export {
   type OpenListing,
   openListing,
 } from "./listing";
+export { closePreview, openPreview, previewAssetUrl } from "./preview";
 export { type Protocol, protocolUrl } from "./protocol";
+export {
+  decodeSearchMessage,
+  type OpenSearch,
+  type ResultFolders,
+  type SearchBatch,
+  type SearchCounts,
+  type SearchDiff,
+  type SearchDone,
+  type SearchFailed,
+  SearchKind,
+  type SearchMessage,
+  type SearchProgress,
+  startSearch,
+} from "./search";
+export {
+  type ConflictSide,
+  conflictThumbUrl,
+  entryThumbUrl,
+  type ThumbEntry,
+  thumbPixels,
+} from "./thumbnails";

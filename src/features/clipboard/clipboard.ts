@@ -63,9 +63,10 @@ export function canCopy(): boolean {
   );
 }
 
-/** Whether Paste has a folder to paste into: the active pane's. */
+/** Whether Paste has a folder to paste into: the active pane's (search results have none). */
 export function canPaste(): boolean {
-  return activeFolder()?.store.getState().listing !== undefined;
+  const state = activeFolder()?.store.getState();
+  return state?.listing !== undefined && state.search === undefined;
 }
 
 /** Ctrl+C, or Ctrl+X with `cut`. */
@@ -84,9 +85,9 @@ export async function copyEntries(cut: boolean): Promise<void> {
 
 /**
  * Ctrl+V: the files on the clipboard go into the active pane's folder, or into its subfolder
- * `into` (a folder's context menu), copied, or moved after a cut. Windows shows the progress; the
- * list shows them as they arrive. Text or an image on the clipboard does nothing (Paste as comes
- * later).
+ * `into` (a folder's context menu), copied, or moved after a cut: a job in Jerry's transfer queue,
+ * with its conflicts, progress and summary (#54). The list shows them as they arrive. Text or an
+ * image on the clipboard does nothing (Paste as comes later).
  */
 export async function pasteEntries(into: number | null = null): Promise<void> {
   const listing = activeFolder()?.store.getState().listing;
