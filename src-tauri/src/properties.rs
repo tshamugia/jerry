@@ -111,7 +111,8 @@ impl Sizing {
 const RECORDED: usize = 50;
 
 /// What each `attributes_set` changed, newest last, one list per call. Undo (#56) sets `before`
-/// back on items that still have `after`. Clones share it.
+/// back only on items that still have `after` and the recorded file ID, size and modified time
+/// (data safety rule 4). Clones share it.
 #[derive(Clone, Default)]
 pub struct AttributeChanges(Arc<Mutex<VecDeque<Vec<AttributesChanged>>>>);
 
@@ -305,11 +306,19 @@ pub async fn attributes_set(
 
 #[cfg(test)]
 mod tests {
+    use jerry_core::file_id::FileId;
+
     use super::*;
 
     fn change(n: u32) -> Vec<AttributesChanged> {
         vec![AttributesChanged {
             path: PathBuf::from(format!(r"\?\C:\Work\ნახაზი {n}.dwg")),
+            file_id: Some(FileId {
+                volume: 0x1234_5678,
+                id: u128::from(n),
+            }),
+            size: 1_024,
+            modified: 133_000_000_000_000_000,
             before: 0x20,
             after: 0x22,
         }]
