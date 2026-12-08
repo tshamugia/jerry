@@ -24,8 +24,10 @@ pub mod search;
 pub mod session;
 pub mod shell;
 pub mod storage;
+pub mod taskbar;
 pub mod thumbnails;
 pub mod title_bar;
+pub mod toast;
 pub mod transfers;
 pub mod updates;
 pub mod views;
@@ -168,6 +170,7 @@ macro_rules! commands {
             window::appearance_get,
             updates::update_offer,
             updates::update_install,
+            toast::transfer_toast,
             $($dev)*
         ]
     };
@@ -260,6 +263,11 @@ pub fn run() -> tauri::Result<()> {
     if handing_off {
         tracing::info!("Jerry runs already; handing this start over");
     }
+    // Before any window: the taskbar counts Jerry's windows as its Start menu shortcut's, and
+    // Windows' notifications go by the same AUMID (#62).
+    if let Err(error) = jerry_win::toast::set_app_id(&context.config().identifier) {
+        tracing::error!(%error, "can't give Jerry its AUMID");
+    }
     // Before the Shell pool starts: this thread must be the process's main STA, not a pool worker
     // (`enter_sta` says why).
     if let Err(error) = jerry_win::main_thread::enter_sta() {
@@ -328,6 +336,9 @@ pub fn run() -> tauri::Result<()> {
             }
             clipboard::watch(app.handle());
             app.manage(drives::Drives::start(app.handle()));
+            // Before the queue, which tells them about the jobs from its start (#62).
+            app.manage(taskbar::Taskbar::start(app.handle()));
+            app.manage(toast::Toasts::new(app.handle()));
             app.manage(transfers::Transfers::start(app.handle(), &db));
             recent.attach(app.handle());
 
