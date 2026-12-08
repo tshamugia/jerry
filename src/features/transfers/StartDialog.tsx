@@ -17,9 +17,9 @@ const t = strings.copying;
 
 /**
  * F5's and F6's question before the transfer is queued, and what couldn't start. Enter or the
- * focused button answers (the focus starts on Copy or Move, the first control), Esc cancels. A move that takes a
- * system folder with it needs its box ticked first (data safety rule 6). Copy to's own window is
- * `TransferToDialog`.
+ * focused control answers, Esc cancels. The focus starts on the first control: Copy or Move, or
+ * the box a move that takes a system folder with it needs ticked first (data safety rule 6). Copy
+ * to's own window is `TransferToDialog`.
  */
 export function StartDialog() {
   const dialog = useTransferDialog((state) => state.dialog);

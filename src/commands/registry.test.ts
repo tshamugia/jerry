@@ -96,9 +96,9 @@ describe("the default keymap", () => {
   });
 
   it("keeps commands that aren't built yet, disabled", () => {
-    const properties = COMMANDS.find((command) => command.id === "properties");
-    expect(properties && isBuilt(properties)).toBe(false);
-    expect(shortcutsOf(keymap, "properties")).toEqual(["Alt+Enter"]);
+    const compare = COMMANDS.find((command) => command.id === "comparePanes");
+    expect(compare && isBuilt(compare)).toBe(false);
+    expect(shortcutsOf(keymap, "comparePanes")).toEqual(["Ctrl+F9"]);
   });
 });
 

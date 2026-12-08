@@ -86,8 +86,8 @@ export async function copyEntries(cut: boolean): Promise<void> {
 /**
  * Ctrl+V: the files on the clipboard go into the active pane's folder, or into its subfolder
  * `into` (a folder's context menu), copied, or moved after a cut: a job in Jerry's transfer queue,
- * with its conflicts, progress and summary (#54). The list shows them as they arrive. Text or an image on the clipboard does nothing (Paste as comes
- * later).
+ * with its conflicts, progress and summary (#54). The list shows them as they arrive. Text or an
+ * image on the clipboard does nothing (Paste as comes later).
  */
 export async function pasteEntries(into: number | null = null): Promise<void> {
   const listing = activeFolder()?.store.getState().listing;
