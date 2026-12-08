@@ -33,7 +33,7 @@ export function Thumbnail({
   const ratio = globalThis.devicePixelRatio || 1;
   return (
     <div ref={box} className={`flex items-center justify-center ${className}`}>
-      {!shown && <img src={icon} alt="" className={iconClassName} />}
+      {!shown && <img src={icon} alt="" draggable={false} className={iconClassName} />}
       {visible && src !== undefined && failed !== src && (
         <img
           src={src}

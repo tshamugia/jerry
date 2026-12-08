@@ -82,28 +82,62 @@ export function moveTo(
   return clickRow(selection, rows, index, modifiers);
 }
 
-/** The rows wholly in view, as indexes. */
+/** The lines wholly in view, as indexes: rows in Details, a grid's rows, List's columns. */
 export interface Page {
   first: number;
   last: number;
 }
 
-/** The keys that move through the list. */
-export type MoveKey = "ArrowUp" | "ArrowDown" | "Home" | "End" | "PageUp" | "PageDown";
+/**
+ * How a view lays out its rows, for the keys that move through them. Details puts them one under
+ * another; Grid puts `perLine` side by side in each line, lines going down; List puts `perLine`
+ * one under another in each column, columns going right.
+ */
+export interface Flow {
+  kind: "rows" | "grid" | "columns";
+  /** Rows to a line: 1 in Details, the grid's columns, a List column's rows. */
+  perLine: number;
+}
 
-export function isMoveKey(key: string): key is MoveKey {
+/** The Details view's flow. */
+export const ROWS: Flow = { kind: "rows", perLine: 1 };
+
+/** The keys that move through the list. */
+export type MoveKey =
+  | "ArrowUp"
+  | "ArrowDown"
+  | "ArrowLeft"
+  | "ArrowRight"
+  | "Home"
+  | "End"
+  | "PageUp"
+  | "PageDown";
+
+/**
+ * Whether `key` moves through a list laid out as `flow`. ← and → don't in Details: there they
+ * scroll the columns sideways.
+ */
+export function isMoveKey(key: string, flow: Flow = ROWS): key is MoveKey {
+  if (key === "ArrowLeft" || key === "ArrowRight") {
+    return flow.kind !== "rows";
+  }
   return ["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(key);
 }
 
 /**
- * The row `key` moves to from row `at` (none focused: the first) among `count` rows. PageDown
- * goes to the last row in view, or from there a page further; PageUp the same upwards.
+ * The row `key` moves to from row `at` (none focused: the first) among `count` rows laid out as
+ * `flow`, as in Explorer. One arrow pair steps to the next or previous row (↑↓ in Details and
+ * List, ←→ in Grid), the other a whole line (↑↓ in Grid, ←→ in List), staying in its place in
+ * the line, or going to the last row where the last line is shorter; past the first or last
+ * line it stays. PageDown goes to the last line wholly in view (`page`), or from there a page
+ * further; PageUp the same backwards.
  */
 export function rowForKey(
   key: MoveKey,
   at: number | undefined,
   count: number,
   page: Page,
+  flow: Flow = ROWS,
 ): number | undefined {
   if (count === 0) {
     return undefined;
@@ -112,17 +146,26 @@ export function rowForKey(
   if (key === "Home") return 0;
   if (key === "End") return last;
   if (at === undefined) return 0;
+  const n = Math.max(1, flow.perLine);
+  const line = Math.floor(at / n);
+  const slot = at % n;
+  const lastLine = Math.floor(last / n);
+  const toLine = (target: number) => Math.min(last, target * n + slot);
   const step = Math.max(1, page.last - page.first);
   switch (key) {
-    case "ArrowUp":
-      return Math.max(0, at - 1);
-    case "ArrowDown":
-      return Math.min(last, at + 1);
     case "PageUp":
-      return Math.max(0, at > page.first ? page.first : at - step);
+      return toLine(Math.max(0, line > page.first ? page.first : line - step));
     case "PageDown":
-      return Math.min(last, at < page.last ? page.last : at + step);
+      return toLine(Math.min(lastLine, line < page.last ? page.last : line + step));
   }
+  const back = key === "ArrowUp" || key === "ArrowLeft";
+  const sideways = key === "ArrowLeft" || key === "ArrowRight";
+  // ←→ step a row in Grid; ↑↓ do in Details and List.
+  if (flow.kind === "grid" ? sideways : !sideways) {
+    return Math.min(last, Math.max(0, at + (back ? -1 : 1)));
+  }
+  const target = line + (back ? -1 : 1);
+  return target < 0 || target > lastLine ? at : toLine(target);
 }
 
 /** Ctrl+Space: selects or deselects the focused row; the anchor moves to it. */
@@ -178,7 +221,8 @@ export function selectMatching(
 
 /**
  * How a marquee combines with the selection it started from: alone it replaces it, Ctrl toggles
- * the rows it crosses, Shift adds them.
+ * the rows it crosses, Shift adds them. Which rows it crosses is the view's geometry
+ * (`src/features/file-list/layout.ts`).
  */
 export type MarqueeMode = "replace" | "toggle" | "add";
 
@@ -186,43 +230,29 @@ export function marqueeMode({ ctrl, shift }: Modifiers): MarqueeMode {
   return ctrl ? "toggle" : shift ? "add" : "replace";
 }
 
+/** Rows `first` to `last`, as indexes, both included. */
+export type Span = readonly [first: number, last: number];
+
 /**
- * The selection while a marquee crosses rows `first` to `last` (indexes, both included; none if
- * `first > last`). `initial` is the selection when it started. The anchor and focus stay.
+ * The selection while a marquee crosses the rows in `crossed` (in Details one span; in Grid and
+ * List one for each line it crosses). `initial` is the selection when it started. The anchor and
+ * focus stay.
  */
 export function marquee(
   initial: Selection,
   rows: Uint32Array,
-  first: number,
-  last: number,
+  crossed: readonly Span[],
   mode: MarqueeMode,
 ): Selection {
-  const crossed = first <= last ? rows.subarray(first, last + 1) : new Uint32Array(0);
   const selected = mode === "replace" ? new Set<number>() : new Set(initial.selected);
-  for (const id of crossed) {
-    if (mode === "toggle" && initial.selected.has(id)) {
-      selected.delete(id);
-    } else {
-      selected.add(id);
+  for (const [first, last] of crossed) {
+    for (const id of rows.subarray(first, last + 1)) {
+      if (mode === "toggle" && initial.selected.has(id)) {
+        selected.delete(id);
+      } else {
+        selected.add(id);
+      }
     }
   }
   return { ...initial, selected };
-}
-
-/**
- * The rows a marquee from `top` to `bottom` crosses (CSS px from the first row's top, in either
- * order), as `[first, last]` indexes; `first > last` when it crosses none. Rows are `rowHeight`
- * tall, one after another, so rows scrolled out of the DOM count too.
- */
-export function rowsCrossed(
-  top: number,
-  bottom: number,
-  rowHeight: number,
-  count: number,
-): [number, number] {
-  const from = Math.min(top, bottom);
-  const to = Math.max(top, bottom);
-  const first = Math.max(0, Math.floor(from / rowHeight));
-  const last = Math.min(count - 1, Math.ceil(to / rowHeight) - 1);
-  return to <= 0 || from >= count * rowHeight ? [0, -1] : [first, last];
 }

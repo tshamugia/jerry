@@ -4,12 +4,12 @@ import {
   clear,
   clickRow,
   invert,
+  isMoveKey,
   marquee,
   marqueeMode,
   moveTo,
   NO_MODIFIERS,
   rowForKey,
-  rowsCrossed,
   selectAll,
   selectMatching,
   toggleFocused,
@@ -93,6 +93,53 @@ describe("keys", () => {
     expect(rowForKey("PageUp", 3, 100, { first: 3, last: 12 })).toBe(0);
   });
 
+  it("←→ move only in Grid and List: Details scrolls sideways with them", () => {
+    expect(isMoveKey("ArrowLeft")).toBe(false);
+    expect(isMoveKey("ArrowRight", { kind: "grid", perLine: 4 })).toBe(true);
+    expect(isMoveKey("ArrowLeft", { kind: "columns", perLine: 4 })).toBe(true);
+    expect(isMoveKey("ArrowDown", { kind: "columns", perLine: 4 })).toBe(true);
+    expect(isMoveKey("KeyA", { kind: "grid", perLine: 4 })).toBe(false);
+  });
+
+  it("in Grid ←→ step a cell, through the ends of lines, and ↑↓ go a line in the same place", () => {
+    // 10 cells, 4 to a line: 0-3, 4-7, 8-9.
+    const grid = { kind: "grid", perLine: 4 } as const;
+    const lines = { first: 0, last: 2 };
+    expect(rowForKey("ArrowRight", 3, 10, lines, grid)).toBe(4);
+    expect(rowForKey("ArrowLeft", 4, 10, lines, grid)).toBe(3);
+    expect(rowForKey("ArrowLeft", 0, 10, lines, grid)).toBe(0);
+    expect(rowForKey("ArrowRight", 9, 10, lines, grid)).toBe(9);
+    expect(rowForKey("ArrowDown", 1, 10, lines, grid)).toBe(5);
+    expect(rowForKey("ArrowUp", 5, 10, lines, grid)).toBe(1);
+    // Into the shorter last line: its last cell; past the first or last line: stays.
+    expect(rowForKey("ArrowDown", 7, 10, lines, grid)).toBe(9);
+    expect(rowForKey("ArrowUp", 2, 10, lines, grid)).toBe(2);
+    expect(rowForKey("ArrowDown", 8, 10, lines, grid)).toBe(8);
+  });
+
+  it("in List ↑↓ step a row, through the ends of columns, and ←→ go a column across", () => {
+    // 10 rows, 3 to a column: 0-2, 3-5, 6-8, 9.
+    const list = { kind: "columns", perLine: 3 } as const;
+    const columns = { first: 0, last: 1 };
+    expect(rowForKey("ArrowDown", 2, 10, columns, list)).toBe(3);
+    expect(rowForKey("ArrowUp", 3, 10, columns, list)).toBe(2);
+    expect(rowForKey("ArrowRight", 1, 10, columns, list)).toBe(4);
+    expect(rowForKey("ArrowLeft", 4, 10, columns, list)).toBe(1);
+    expect(rowForKey("ArrowRight", 8, 10, columns, list)).toBe(9);
+    expect(rowForKey("ArrowLeft", 1, 10, columns, list)).toBe(1);
+  });
+
+  it("PageUp and PageDown go by the lines in view, keeping the place in the line", () => {
+    // 100 cells, 5 to a line; lines 2-4 wholly in view.
+    const grid = { kind: "grid", perLine: 5 } as const;
+    const view = { first: 2, last: 4 };
+    expect(rowForKey("PageDown", 11, 100, view, grid)).toBe(21);
+    expect(rowForKey("PageDown", 21, 100, view, grid)).toBe(31);
+    expect(rowForKey("PageUp", 21, 100, view, grid)).toBe(11);
+    expect(rowForKey("PageUp", 11, 100, view, grid)).toBe(1);
+    expect(rowForKey("PageDown", 98, 100, { first: 18, last: 19 }, grid)).toBe(98);
+  });
+
   it("moving selects the row; Shift selects the range from the anchor; Ctrl moves only the focus", () => {
     const one = moveTo(none, rows, 1, NO_MODIFIERS);
     expect(one).toEqual(sel([10], 10, 10));
@@ -156,33 +203,26 @@ describe("select all, invert, clear, pattern", () => {
 });
 
 describe("marquee", () => {
-  it("crosses the rows between its top and bottom, in either direction", () => {
-    expect(rowsCrossed(35, 95, 30, 6)).toEqual([1, 3]);
-    expect(rowsCrossed(95, 35, 30, 6)).toEqual([1, 3]);
-    expect(rowsCrossed(40, 40, 30, 6)).toEqual([1, 1]);
-    // From below the last row, upwards; from above the first, downwards.
-    expect(rowsCrossed(400, 130, 30, 6)).toEqual([4, 5]);
-    expect(rowsCrossed(-20, 10, 30, 6)).toEqual([0, 0]);
-  });
-
-  it("crosses none in the empty space below the rows or above them", () => {
-    const [first, last] = rowsCrossed(200, 260, 30, 6);
-    expect(first > last).toBe(true);
-    const [above, under] = rowsCrossed(-40, -5, 30, 6);
-    expect(above > under).toBe(true);
-  });
-
   it("replaces the selection alone, toggles with Ctrl, adds with Shift", () => {
     const initial = sel([40, 10], 40, 40);
     expect(marqueeMode(NO_MODIFIERS)).toBe("replace");
-    expect(ids(marquee(initial, rows, 1, 3, "replace"))).toEqual([10, 20, 30]);
+    expect(ids(marquee(initial, rows, [[1, 3]], "replace"))).toEqual([10, 20, 30]);
     expect(marqueeMode(CTRL)).toBe("toggle");
-    expect(ids(marquee(initial, rows, 1, 3, "toggle"))).toEqual([20, 30, 40]);
+    expect(ids(marquee(initial, rows, [[1, 3]], "toggle"))).toEqual([20, 30, 40]);
     expect(marqueeMode(SHIFT)).toBe("add");
-    expect(ids(marquee(initial, rows, 1, 3, "add"))).toEqual([10, 20, 30, 40]);
+    expect(ids(marquee(initial, rows, [[1, 3]], "add"))).toEqual([10, 20, 30, 40]);
     // Back to crossing nothing: the selection it started from, or none.
-    expect(ids(marquee(initial, rows, 0, -1, "toggle"))).toEqual([10, 40]);
-    expect(marquee(initial, rows, 0, -1, "replace").focused).toBe(40);
+    expect(ids(marquee(initial, rows, [], "toggle"))).toEqual([10, 40]);
+    expect(marquee(initial, rows, [], "replace").focused).toBe(40);
+  });
+
+  it("selects every span it crosses: a block of Grid's cells", () => {
+    // Rows 0-5 in lines of 3; a marquee over the last two columns of both lines.
+    const crossed = [
+      [1, 2],
+      [4, 5],
+    ] as const;
+    expect(ids(marquee(none, rows, crossed, "replace"))).toEqual([10, 30, 50, 60]);
   });
 });
 

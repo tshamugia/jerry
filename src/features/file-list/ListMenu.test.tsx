@@ -155,6 +155,7 @@ test("a file's menu: Jerry's commands with their shortcuts, Windows options last
     "—",
     "Open in Terminal",
     "Show in Explorer",
+    "Properties Alt+Enter",
     "—",
     "Windows options… (off)",
   ]);
@@ -171,6 +172,8 @@ test("a folder's menu opens it in a new tab and adds it to the favorites", async
   let menu = await rightClick(within(row("Plot")).getByText("Plot"));
   expect(items(menu).slice(0, 2)).toEqual(["Open Enter", "Open in new tab Ctrl+Enter"]);
   expect(items(menu)).toContain("Add to favorites Ctrl+Shift+D");
+  // Calculate size, on folders only (#74).
+  expect(items(menu)).toContain("Calculate size");
 
   fireEvent.click(within(menu).getByRole("menuitem", { name: /Add to favorites/ }));
   await waitFor(() => expect(sent(calls, "favorites_add")).toEqual([{ listing: 1, entry: 0 }]));
@@ -284,20 +287,27 @@ test("Sort by sorts the folder by a column, then in a direction", async () => {
   expect(folder.store.getState().sort).toMatchObject({ column: "modified", descending: true });
 });
 
-test("View shows Details, and switches hidden files and compact rows", async () => {
-  const { calls } = await shown();
-  const menu = await rightClick(emptySpace());
+test("View shows the folder's view and switches it, hidden files and compact rows", async () => {
+  const { calls, folder } = await shown();
+  let menu = await rightClick(emptySpace());
   fireEvent.keyDown(within(menu).getByRole("menuitem", { name: "View" }), { key: "Enter" });
-  const sub = await screen.findByRole("menu", { name: "View" });
+  let sub = await screen.findByRole("menu", { name: "View" });
   expect(items(sub)).toEqual([
     "Details view Ctrl+Shift+1",
-    "List view Ctrl+Shift+2 (off)",
-    "Grid view Ctrl+Shift+3 (off)",
+    "List view Ctrl+Shift+2",
+    "Grid view Ctrl+Shift+3",
     "—",
     "Hidden files Ctrl+H",
     "Compact rows Ctrl+Alt+D",
   ]);
   expect(within(sub).getByRole("menuitemradio", { name: /Details/ })).toBeChecked();
+  fireEvent.click(within(sub).getByRole("menuitemradio", { name: /Grid view/ }));
+  await waitFor(() => expect(folder.store.getState().view).toBe("grid"));
+
+  menu = await rightClick(screen.getByRole("listbox", { name: "Left pane files" }));
+  fireEvent.keyDown(within(menu).getByRole("menuitem", { name: "View" }), { key: "Enter" });
+  sub = await screen.findByRole("menu", { name: "View" });
+  expect(within(sub).getByRole("menuitemradio", { name: /Grid view/ })).toBeChecked();
   fireEvent.click(within(sub).getByRole("menuitemcheckbox", { name: /Hidden files/ }));
   await waitFor(() =>
     expect(sent(calls, "settings_set")).toContainEqual({ key: "showHidden", value: true }),

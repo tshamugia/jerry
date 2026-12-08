@@ -17,6 +17,7 @@ import {
   type Sort,
   type SortColumn,
   startSearch,
+  type View,
 } from "../ipc";
 import { type ColumnLayout, DEFAULT_COLUMNS, withLocation, withoutLocation } from "./columns";
 import { FolderEntries, laterRows, matchingRows, visibleRows } from "./entries";
@@ -76,6 +77,8 @@ export interface FolderState {
   order: Uint32Array | undefined;
   /** Changes whenever `entries` or `order` change. */
   version: number;
+  /** Details, List or Grid (#68): the tab's, or with views remembered per folder, the folder's. */
+  view: View;
   columns: ColumnLayout;
   /** The selected entries. A new set on every change (`src/features/selection/model.ts`). */
   selected: ReadonlySet<number>;
@@ -132,16 +135,24 @@ const sameSort = (a: Sort, b: Sort) =>
  */
 export const REMEMBER_VIEW_MS = 500;
 
-/** The sort and columns a look gives a tab; nothing for a tab that keeps its own. */
-export function lookOf(look: Look): Pick<FolderState, "sort" | "columns"> | undefined {
+/** How a tab shows its folder: the view, the sort and the columns (Details). */
+export type FolderLook = Pick<FolderState, "view" | "sort" | "columns">;
+
+/** The view, sort and columns a look gives a tab; nothing for a tab that keeps its own. */
+export function lookOf(look: Look): FolderLook | undefined {
   switch (look.kind) {
     case "tab":
       return undefined;
     case "default":
-      return { sort: look.sort, columns: DEFAULT_COLUMNS };
+      return { view: look.view, sort: look.sort, columns: DEFAULT_COLUMNS };
     case "saved":
-      return { sort: look.view.sort, columns: look.view.columns };
+      return { view: look.view.view, sort: look.view.sort, columns: look.view.columns };
   }
+}
+
+/** The view a tab starts with until a folder gives it one: the "Default view" setting. */
+function defaultView(): View {
+  return useSettings.getState().settings?.defaultView ?? "details";
 }
 
 /** What a folder view shows before it has a folder, and right when it opens one. */
@@ -166,14 +177,14 @@ function emptyFolder() {
  * selection and scroll position. Messages from the core go into the store as they arrive: rows
  * show batch by batch, then in the core's order, and follow every change in the folder. Every
  * tab has one (`Tab.folder`, `src/stores/tabs.ts`). A folder it opens comes with its look (#42):
- * with views remembered per folder, the folder's own sort and columns (or the defaults), which
- * the user's changes update; otherwise the tab keeps its sort and columns from folder to folder.
+ * with views remembered per folder, the folder's own view, sort and columns (or the defaults),
+ * which the user's changes update; otherwise the tab keeps its own from folder to folder.
  */
 export class Folder {
   readonly store: StoreApi<FolderState>;
   /**
-   * How far the list was scrolled, in px. Not state: the list writes it as it scrolls and reads
-   * it back when the tab shows again.
+   * How far the list was scrolled, in px: down, or in the List view sideways. Not state: the list
+   * writes it as it scrolls and reads it back when the tab shows again.
    */
   scrollTop = 0;
   private current: Handle | undefined;
@@ -186,6 +197,8 @@ export class Folder {
   private waiting = false;
   /** A sort was asked for since the open began: it wins over the folder's own. */
   private sortAsked = false;
+  /** So was a view. */
+  private viewAsked = false;
   /** The user changed the view of folder `folder`; it is remembered when `timer` fires. */
   private unsaved: { folder: number; timer: ReturnType<typeof setTimeout> } | undefined;
   private readonly listeners = new Set<(message: FolderMessage) => void>();
@@ -202,6 +215,7 @@ export class Folder {
       status: "none",
       sort: DEFAULT_SORT,
       version: 0,
+      view: defaultView(),
       columns: DEFAULT_COLUMNS,
     }));
   }
@@ -223,6 +237,7 @@ export class Folder {
     this.scrollTop = 0;
     this.waiting = true;
     this.sortAsked = false;
+    this.viewAsked = false;
     const { sort: was, version, columns } = this.store.getState();
     // A folder has no Location column: a results tab going to a folder drops it.
     const sort: Sort = was.column === "location" ? { ...was, column: "name" } : was;
@@ -257,13 +272,17 @@ export class Folder {
     this.waiting = false;
     this.current = result.data;
     this.folder = result.data.folder;
-    // The folder's own look, unless the tab keeps its own; a sort asked for meanwhile wins.
+    // The folder's own look, unless the tab keeps its own; a sort or view asked for meanwhile wins.
     const look = lookOf(result.data.look);
     const started = look?.sort ?? sort;
     this.store.setState({
       listing: result.data.id,
       path: result.data.path,
-      ...(look && (this.sortAsked ? { columns: look.columns } : look)),
+      ...(look && {
+        columns: look.columns,
+        ...(this.sortAsked ? {} : { sort: look.sort }),
+        ...(this.viewAsked ? {} : this.viewed(look.view)),
+      }),
     });
     // A sort asked for before the core answered: the stream's order follows it from now on.
     const wanted = this.store.getState().sort;
@@ -315,6 +334,7 @@ export class Folder {
     this.scrollTop = 0;
     this.waiting = false;
     this.sortAsked = false;
+    this.viewAsked = false;
     const { sort, version, columns } = this.store.getState();
     this.store.setState({
       ...emptyFolder(),
@@ -427,12 +447,40 @@ export class Folder {
   }
 
   /**
-   * Takes a sort and columns without remembering them for the folder: a new tab's from the one it
-   * opened from, a restored tab's.
+   * Shows the folder as `view` (Ctrl+Shift+1/2/3, the toolbar's switch). The folder remembers it,
+   * as it does its sort.
    */
-  applyLook({ sort, columns }: Pick<FolderState, "sort" | "columns">): void {
+  setView(view: View): void {
+    this.viewAsked = true;
+    if (view !== this.store.getState().view) {
+      this.store.setState(this.viewed(view));
+      this.viewChanged();
+    }
+  }
+
+  /**
+   * Takes a look without remembering it for the folder: a new tab's from the one it opened from,
+   * a restored tab's.
+   */
+  applyLook({ view, sort, columns }: FolderLook): void {
     this.setSort(sort);
-    this.store.setState({ columns });
+    this.store.setState({ columns, ...this.viewed(view) });
+  }
+
+  /**
+   * The state that shows `view`. Another view's scroll position means nothing there: the list
+   * starts again from its focused entry, in the middle of the view, or from the top.
+   */
+  private viewed(view: View): Partial<FolderState> {
+    const { view: was, focused } = this.store.getState();
+    if (view === was) {
+      return {};
+    }
+    this.scrollTop = 0;
+    return {
+      view,
+      scrollTo: focused === undefined ? undefined : { kind: "reveal", id: focused },
+    };
   }
 
   /** Puts in a new selection (`src/features/selection/model.ts` makes them). */
@@ -524,7 +572,7 @@ export class Folder {
     return () => this.listeners.delete(listener);
   }
 
-  /** The user changed the folder's sort or columns: remember them once the changes settle. */
+  /** The user changed the folder's view, sort or columns: remember them once the changes settle. */
   private viewChanged(): void {
     const folder = this.folder;
     if (folder === undefined) {
@@ -538,7 +586,7 @@ export class Folder {
 
   /**
    * Remembers the view the user gave the folder shown, if one waits: the core keeps it while
-   * views are remembered per folder. v0.1 shows only Details (List and Grid come in v0.3).
+   * views are remembered per folder.
    */
   private rememberView(): void {
     const unsaved = this.unsaved;
@@ -547,9 +595,9 @@ export class Folder {
     }
     clearTimeout(unsaved.timer);
     this.unsaved = undefined;
-    const { sort, columns } = this.store.getState();
+    const { view, sort, columns } = this.store.getState();
     void commands.folderViewSave(unsaved.folder, {
-      view: "details",
+      view,
       sort,
       columns: {
         order: [...columns.order],

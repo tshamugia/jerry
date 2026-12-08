@@ -15,6 +15,7 @@ pub mod jobs;
 pub mod listing;
 pub mod logging;
 pub mod navigation;
+pub mod properties;
 pub mod rename;
 pub mod results;
 pub mod search;
@@ -115,6 +116,10 @@ macro_rules! commands {
             delete::delete_permanently,
             rename::create_folder,
             rename::rename,
+            properties::properties_read,
+            properties::calculate_size,
+            properties::calculate_size_cancel,
+            properties::attributes_set,
             search::search_start,
             search::search_cancel,
             search::search_history_list,
@@ -273,6 +278,8 @@ pub fn run() -> tauri::Result<()> {
         .manage(instance::Instance::new(&launch))
         .manage(delete::Deleting::default())
         .manage(search::Searches::default())
+        .manage(properties::Sizing::default())
+        .manage(properties::AttributeChanges::default())
         .manage(updates::Updates::default())
         .manage(jerry_win::thumbnails::Thumbnails::new())
         .register_asynchronous_uri_scheme_protocol(icons::SCHEME, icons::protocol)

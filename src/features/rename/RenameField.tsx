@@ -113,7 +113,7 @@ function useHintAbove(
   const [above, setAbove] = useState(false);
   useEffect(() => {
     const input = field.current;
-    const list = input?.closest<HTMLElement>('[role="grid"]');
+    const list = input?.closest<HTMLElement>("[data-file-list]");
     if (!input || !list || !hint) {
       return;
     }
