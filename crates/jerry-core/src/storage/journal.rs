@@ -1,6 +1,7 @@
 //! The transfer journal in `jerry.db` (#50): the `transfer_journal` table. What it is for is in
 //! [`crate::transfer::journal`].
 
+use std::ffi::OsString;
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 
@@ -15,13 +16,14 @@ impl Storage {
     /// Writes down `job`, queued by the Jerry started at `run`, and returns its record.
     pub fn journal_queue(&mut self, run: i64, job: &Job, at: i64) -> Result<i64, JerryError> {
         self.conn.execute(
-            "INSERT INTO transfer_journal (run, kind, sources, destination, state, updated)
-             VALUES (?1, ?2, ?3, ?4, 'queued', ?5)",
+            "INSERT INTO transfer_journal (run, kind, sources, destination, names, state, updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6)",
             params![
                 run,
                 kind_text(job.kind),
                 paths_blob(&job.sources),
                 path_blob(&job.destination),
+                names_blob(&job.names),
                 at
             ],
         )?;
@@ -104,7 +106,7 @@ impl Storage {
             .conn
             .prepare(
                 "SELECT id, kind, sources, destination, state, files_done, files_total,
-                     bytes_done, bytes_total, writing_source, writing_target, part
+                     bytes_done, bytes_total, writing_source, writing_target, part, names
                  FROM transfer_journal WHERE state <> 'ended' AND run <> ?1 ORDER BY id",
             )?
             .query_map([run], unfinished)?
@@ -158,6 +160,15 @@ fn unfinished(row: &Row<'_>) -> rusqlite::Result<Unfinished> {
             kind,
             sources: blob_paths(&row.get::<_, Vec<u8>>(2)?),
             destination: blob_path(&row.get::<_, Vec<u8>>(3)?),
+            names: row
+                .get::<_, Option<Vec<u8>>>(12)?
+                .map(|blob| {
+                    blob_paths(&blob)
+                        .into_iter()
+                        .map(PathBuf::into_os_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
         },
         started: row.get_ref(4)?.as_str()? == "running",
         counts: Counts {
@@ -187,6 +198,17 @@ fn paths_blob(paths: &[PathBuf]) -> Vec<u8> {
         .collect()
 }
 
+/// The names a job's sources get, as `paths_blob` keeps paths; none (NULL) when they keep their own.
+fn names_blob(names: &[OsString]) -> Option<Vec<u8>> {
+    (!names.is_empty()).then(|| {
+        names
+            .iter()
+            .flat_map(|name| name.encode_wide().chain([0]))
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    })
+}
+
 fn blob_paths(blob: &[u8]) -> Vec<PathBuf> {
     let (pairs, _) = blob.as_chunks::<2>();
     pairs
@@ -210,6 +232,7 @@ mod tests {
                 PathBuf::from(r"\\?\C:\Users\თენგო\პროექტები"),
             ],
             destination: PathBuf::from(r"\\?\UNC\nas\share\არქივი"),
+            names: Vec::new(),
         }
     }
 
@@ -236,6 +259,30 @@ mod tests {
                 writing: None,
                 part: None,
             }]
+        );
+    }
+
+    #[test]
+    fn a_duplicate_keeps_the_names_its_copies_get() {
+        let mut storage = Storage::in_memory().unwrap();
+        let duplicate = Job {
+            kind: Kind::Copy,
+            sources: vec![
+                PathBuf::from(r"\\?\C:\a\ნახაზი.dwg"),
+                PathBuf::from(r"\\?\C:\a\პროექტი"),
+            ],
+            destination: PathBuf::from(r"\\?\C:\a"),
+            names: vec![
+                OsString::from("ნახაზი (copy).dwg"),
+                OsString::from("პროექტი (copy 2)"),
+            ],
+        };
+        storage.journal_queue(RUN, &duplicate, 1).unwrap();
+        let found = storage.journal_unfinished(NEXT).unwrap();
+        assert_eq!(found[0].job, duplicate);
+        assert_eq!(
+            found[0].job.target(1),
+            PathBuf::from(r"\\?\C:\a\პროექტი (copy 2)")
         );
     }
 

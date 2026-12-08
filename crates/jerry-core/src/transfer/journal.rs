@@ -261,6 +261,7 @@ mod tests {
             kind: Kind::Copy,
             sources: vec![root.join("a.txt")],
             destination: root.clone(),
+            names: Vec::new(),
         };
         let part = |name: &str| {
             let part = root.join(name);

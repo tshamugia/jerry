@@ -233,6 +233,7 @@ fn child(kind: Kind) -> ! {
         kind,
         sources: sources(&from),
         destination: to,
+        names: Vec::new(),
     });
     ready.recv().expect("reaches the big file");
     let mut out = std::io::stdout();

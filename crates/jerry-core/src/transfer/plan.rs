@@ -264,11 +264,8 @@ pub(super) fn build(
     let mut plan = Plan::new(job.kind, resuming.cloned());
     // All of them first: a job that is blocked must not have counted for nothing.
     let mut items = Vec::with_capacity(job.sources.len());
-    for source in &job.sources {
-        let target = source.file_name().map_or_else(
-            || job.destination.clone(),
-            |name| job.destination.join(name),
-        );
+    for (index, source) in job.sources.iter().enumerate() {
+        let target = job.target(index);
         match probe(source) {
             Ok(item) => {
                 check_not_into_itself(&item, &destination)?;

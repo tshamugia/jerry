@@ -96,9 +96,9 @@ describe("the default keymap", () => {
   });
 
   it("keeps commands that aren't built yet, disabled", () => {
-    const duplicate = COMMANDS.find((command) => command.id === "duplicate");
-    expect(duplicate && isBuilt(duplicate)).toBe(false);
-    expect(shortcutsOf(keymap, "duplicate")).toEqual(["Ctrl+D"]);
+    const properties = COMMANDS.find((command) => command.id === "properties");
+    expect(properties && isBuilt(properties)).toBe(false);
+    expect(shortcutsOf(keymap, "properties")).toEqual(["Alt+Enter"]);
   });
 });
 
@@ -144,6 +144,10 @@ describe("the shortcut table", () => {
         rows: [
           { id: "dualPane", title: "Dual pane", keys: ["F3"] },
           { id: "switchPane", title: "Switch pane", keys: ["Tab"] },
+          { id: "copyToOtherPane", title: "Copy to other pane", keys: ["F5"] },
+          { id: "moveToOtherPane", title: "Move to other pane", keys: ["F6"] },
+          { id: "copyTo", title: "Copy to…", keys: ["Shift+F5"] },
+          { id: "moveTo", title: "Move to…", keys: ["Shift+F6"] },
         ],
       },
       {
@@ -172,6 +176,7 @@ describe("the shortcut table", () => {
         rows: [
           { id: "newFolder", title: "New folder", keys: ["Ctrl+Shift+N"] },
           { id: "rename", title: "Rename", keys: ["F2"] },
+          { id: "duplicate", title: "Duplicate", keys: ["Ctrl+D"] },
           { id: "recycle", title: "Move to Recycle Bin", keys: ["Del"] },
           { id: "deletePermanently", title: "Delete permanently", keys: ["Shift+Del"] },
           { id: "copyPath", title: "Copy path", keys: ["Ctrl+Shift+C"] },
@@ -242,6 +247,7 @@ describe("the shortcut table", () => {
     expect(table[5]?.rows.map((row) => row.id)).toEqual([
       "newFolder",
       "rename",
+      "duplicate",
       "recycle",
       "deletePermanently",
       "copyPath",
@@ -295,6 +301,10 @@ describe("the shortcut table", () => {
         rows: [
           { id: "dualPane", title: "Dual pane", keys: ["F3"] },
           { id: "switchPane", title: "Switch pane", keys: ["Tab"] },
+          { id: "copyToOtherPane", title: "Copy to other pane", keys: ["F5"] },
+          { id: "moveToOtherPane", title: "Move to other pane", keys: ["F6"] },
+          { id: "copyTo", title: "Copy to…", keys: ["Shift+F5"] },
+          { id: "moveTo", title: "Move to…", keys: ["Shift+F6"] },
         ],
       },
       {
@@ -323,6 +333,7 @@ describe("the shortcut table", () => {
         rows: [
           { id: "newFolder", title: "New folder", keys: ["Ctrl+Shift+N"] },
           { id: "rename", title: "Rename", keys: ["F2"] },
+          { id: "duplicate", title: "Duplicate", keys: ["Ctrl+D"] },
           { id: "recycle", title: "Move to Recycle Bin", keys: ["Del"] },
           { id: "deletePermanently", title: "Delete permanently", keys: ["Shift+Del"] },
           { id: "copyPath", title: "Copy path", keys: ["Ctrl+Shift+C"] },

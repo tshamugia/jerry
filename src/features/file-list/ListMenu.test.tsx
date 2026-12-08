@@ -147,6 +147,7 @@ test("a file's menu: Jerry's commands with their shortcuts, Windows options last
     "Paste Ctrl+V",
     "—",
     "Rename F2",
+    "Duplicate Ctrl+D",
     "Delete Del",
     "—",
     "Copy path Ctrl+Shift+C",

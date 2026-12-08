@@ -98,15 +98,16 @@ export const commands = {
 	 */
 	clipboardCopy: (listing: number, entries: number[], cut: boolean) => typedError<null, JerryError>(__TAURI_INVOKE("clipboard_copy", { listing, entries, cut })),
 	/**
-	 *  Paste (Ctrl+V): copies the files on the clipboard, or moves them after a Cut, whoever put them
-	 *  there, into the folder of listing `listing`, or into its subfolder `into` (an entry that is a
-	 *  file pastes into the listing's folder). Windows shows the progress and its own messages over
-	 *  this window; a name that is taken gets a new one, never replaced (`jerry_win::paste`). After a
-	 *  cut, the clipboard is emptied as Explorer does. Nothing on the clipboard but text or an image:
-	 *  nothing happens. A cut that would move a system folder fails with `AccessDenied` (data safety
-	 *  rule 6).
+	 *  Paste (Ctrl+V): queues a copy of the files on the clipboard, or a move after a Cut, whoever
+	 *  put them there, into the folder of listing `listing`, or into its subfolder `into` (an entry
+	 *  that is a file pastes into the listing's folder), and returns the job's id. The transfer queue
+	 *  does the rest: a name that is taken is a conflict the user answers, never replaced unasked.
+	 *  Once a cut's move is queued, the clipboard is emptied as Explorer does after pasting a cut, so
+	 *  a second Paste doesn't move the same files again. Nothing on the clipboard but text or an image:
+	 *  nothing happens (null). A cut that would move a system folder fails with `AccessDenied` (data
+	 *  safety rule 6).
 	 */
-	clipboardPaste: (listing: number, into: number | null) => typedError<null, JerryError>(__TAURI_INVOKE("clipboard_paste", { listing, into })),
+	clipboardPaste: (listing: number, into: number | null) => typedError<number | null, JerryError>(__TAURI_INVOKE("clipboard_paste", { listing, into })),
 	/**
 	 *  Copy path (Ctrl+Shift+C) or Copy name (Ctrl+Alt+C): puts the full paths, or the names, of
 	 *  entries `entries` of listing `listing` on the clipboard as text, one per line, exactly (paths
@@ -202,6 +203,13 @@ export const commands = {
 	 *  queued.
 	 */
 	transferEnqueue: (kind: TransferKind, listing: number, entries: number[], destination: TransferDestination, system: boolean) => typedError<number, JerryError>(__TAURI_INVOKE("transfer_enqueue", { kind, listing, entries, destination, system })),
+	/**
+	 *  Duplicate (Ctrl+D): copies `entries` of listing `listing` into the folders they are in, each
+	 *  as `name (copy).ext`, or the first free one of `name (copy 2).ext`, `name (copy 3).ext`…
+	 *  Search results' entries stay in their own folders: one job per folder. Returns the jobs' ids.
+	 *  Entries the listing no longer has are left out; with none left it fails with `NotFound`.
+	 */
+	transferDuplicate: (listing: number, entries: number[]) => typedError<number[], JerryError>(__TAURI_INVOKE("transfer_duplicate", { listing, entries })),
 	/**
 	 *  Pauses, resumes or cancels job `job`, or every job with null. Resume also carries on a job
 	 *  that waits for its device, once its state says `ready`, and one Jerry didn't finish
