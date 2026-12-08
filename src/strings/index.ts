@@ -2,6 +2,7 @@
 
 import type { SortColumn } from "../ipc";
 import { clipboardStrings } from "./clipboard";
+import { copyingStrings } from "./copying";
 import { deleteStrings } from "./delete";
 import { errorStrings } from "./errors";
 import { propertiesStrings } from "./properties";
@@ -271,6 +272,7 @@ export const strings = {
   session: sessionStrings,
   /** Copy, Cut, Paste, Copy path, Copy name. */
   clipboard: clipboardStrings,
+  copying: copyingStrings,
   /** Show in Explorer, Open in Terminal. */
   shell: shellStrings,
   /** The sidebar: places, drives, network locations, Recycle Bin. */

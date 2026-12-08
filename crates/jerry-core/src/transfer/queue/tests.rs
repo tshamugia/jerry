@@ -391,6 +391,7 @@ fn job(disk: u32, name: &str) -> Job {
         kind: Kind::Copy,
         sources: vec![PathBuf::from(r"\\?\C:\from\a.txt")],
         destination: PathBuf::from(format!(r"\\?\C:\disk{disk}\{name}")),
+        names: Vec::new(),
     }
 }
 
@@ -449,7 +450,7 @@ impl Scene {
         lock(&self.notices)
             .iter()
             .find_map(|notice| match notice {
-                Notice::Ended(ended) if ended.id == id => Some(ended.clone()),
+                Notice::Ended { ended, .. } if ended.id == id => Some(ended.clone()),
                 _ => None,
             })
             .expect("it ended")
@@ -1002,12 +1003,14 @@ fn eject_hears_of_jobs_on_a_volume_until_they_end() {
         kind: Kind::Move,
         sources: vec![PathBuf::from(r"\\?\E:\from\a.txt")],
         destination: PathBuf::from(r"\\?\C:\disk1\a"),
+        names: Vec::new(),
     });
     scene.wait_log("run a");
     let b = scene.queue.enqueue(Job {
         kind: Kind::Copy,
         sources: vec![PathBuf::from(r"\\?\C:\from\b.txt")],
         destination: PathBuf::from(r"\\?\E:\disk1\b"),
+        names: Vec::new(),
     });
 
     assert_eq!(scene.queue.on_volume(Path::new(r"\\?\C:\")), 2);
@@ -1159,6 +1162,7 @@ fn a_drive_that_goes_away_between_files_waits_and_goes_on_when_it_is_back() {
         kind: Kind::Copy,
         sources,
         destination: PathBuf::from(format!(r"\\?\{}:\to", letter.letter)),
+        names: Vec::new(),
     });
     let view = || {
         queue
@@ -1255,6 +1259,7 @@ fn a_real_job_goes_through_the_queue() {
         kind: Kind::Move,
         sources: vec![file.clone()],
         destination: to.clone(),
+        names: Vec::new(),
     });
     let start = Instant::now();
     while !matches!(queue.list().jobs[0].state, TransferState::Done) {
@@ -1271,7 +1276,7 @@ fn a_real_job_goes_through_the_queue() {
     let ended = lock(&notices)
         .iter()
         .find_map(|notice| match notice {
-            Notice::Ended(ended) if ended.id == id => Some(ended.clone()),
+            Notice::Ended { ended, .. } if ended.id == id => Some(ended.clone()),
             _ => None,
         })
         .expect("it ended");

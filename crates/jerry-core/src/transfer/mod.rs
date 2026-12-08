@@ -35,6 +35,7 @@ mod speed;
 #[cfg(test)]
 mod tests;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use conflict::Policy;
@@ -63,6 +64,24 @@ pub struct Job {
     pub sources: Vec<PathBuf>,
     /// The folder they go into, as a long path. It must exist.
     pub destination: PathBuf,
+    /// The names the sources get there, one for each in order: Duplicate's `name (copy).ext`
+    /// ([`conflict::copy_name`]). Empty: they keep their own.
+    pub names: Vec<OsString>,
+}
+
+impl Job {
+    /// Where source `index` goes: into the destination, under its name there.
+    pub fn target(&self, index: usize) -> PathBuf {
+        let name = self.names.get(index).map(OsString::as_os_str).or_else(|| {
+            self.sources
+                .get(index)
+                .and_then(|source| source.file_name())
+        });
+        name.map_or_else(
+            || self.destination.clone(),
+            |name| self.destination.join(name),
+        )
+    }
 }
 
 /// The stages of a job, in order. The [`Summary`] is the last one.

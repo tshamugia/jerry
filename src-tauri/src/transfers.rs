@@ -6,7 +6,11 @@
 //! the Recycle Bin through `jerry_win::recycle`, on the delete commands' Shell pool.
 //!
 //! The UI names what to transfer by listing entries and the destination by a listing, an entry
-//! or a folder token, so an operation's paths never come from JS text (CLAUDE.md rule 4).
+//! or a folder token, so an operation's paths never come from JS text (CLAUDE.md rule 4). F5 and
+//! F6, Copy to and Move to (#54) go through `transfer_enqueue`, Duplicate through
+//! `transfer_duplicate`, and Paste (`clipboard_paste`) with the clipboard's files through
+//! [`Transfers::enqueue`]. Search results don't watch their folders: what a move took away leaves
+//! them as the job ends.
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
@@ -15,6 +19,7 @@ use std::sync::Arc;
 
 use jerry_core::delete::takes_system_folder;
 use jerry_core::storage::Storage;
+use jerry_core::transfer::conflict::copy_name;
 use jerry_core::transfer::journal::{StorageJournal, Store};
 use jerry_core::transfer::queue::{
     Action, ConflictFile, ConflictSide, Notice, Queue, Shell, TransferEnded, TransferList,
@@ -60,6 +65,9 @@ pub enum TransferDestination {
     Folder { folder: u32 },
 }
 
+/// `FILE_ATTRIBUTE_DIRECTORY`.
+const DIRECTORY: u32 = 0x10;
+
 /// The transfer queue. Clones share it.
 #[derive(Clone)]
 pub struct Transfers(Queue);
@@ -91,6 +99,12 @@ impl Transfers {
             }
         });
         Self(queue)
+    }
+
+    /// Puts `job` at the end of the queue and returns its id. Blocking IO: run it in a background
+    /// job.
+    pub fn enqueue(&self, job: Job) -> u32 {
+        self.0.enqueue(job)
     }
 
     /// How many unfinished jobs read from or write to drive `letter` (upper case).
@@ -150,7 +164,12 @@ fn announce(app: &AppHandle, notice: Notice) {
     let sent = match notice {
         Notice::Jobs(list) => TransfersChanged(list).emit(app),
         Notice::Progress(running) => TransfersProgressed(running).emit(app),
-        Notice::Ended(ended) => TransferFinished(*ended).emit(app),
+        Notice::Ended { ended, job } => {
+            if job.kind == Kind::Move {
+                forget_moved(app, &job.sources);
+            }
+            TransferFinished(*ended).emit(app)
+        }
     };
     if let Err(error) = sent {
         tracing::error!(%error, "can't send a transfer event");
@@ -181,6 +200,29 @@ pub async fn transfer_enqueue(
             refuse_system_folders(&job.sources, deleting.system())?;
         }
         Ok(transfers.0.enqueue(job))
+    })
+    .await
+}
+
+/// Duplicate (Ctrl+D): copies `entries` of listing `listing` into the folders they are in, each
+/// as `name (copy).ext`, or the first free one of `name (copy 2).ext`, `name (copy 3).ext`…
+/// Search results' entries stay in their own folders: one job per folder. Returns the jobs' ids.
+/// Entries the listing no longer has are left out; with none left it fails with `NotFound`.
+#[tauri::command]
+#[specta::specta]
+pub async fn transfer_duplicate(
+    app: AppHandle,
+    listing: u32,
+    entries: Vec<u32>,
+) -> Result<Vec<u32>, JerryError> {
+    let transfers = app.state::<Transfers>().inner().clone();
+    let listings = app.state::<Listings>().inner().clone();
+    jobs::background("transfer duplicate", move || {
+        let jobs = duplicates(&listings, listing, &entries)?;
+        Ok(jobs
+            .into_iter()
+            .map(|job| transfers.0.enqueue(job))
+            .collect())
     })
     .await
 }
@@ -268,7 +310,6 @@ fn job_for(
     entries: &[u32],
     destination: TransferDestination,
 ) -> Result<Job, JerryError> {
-    let not_found = || JerryError::new(ErrorCode::NotFound);
     let target = match destination {
         TransferDestination::Listing { listing } => listings.folder(listing),
         TransferDestination::Entry { listing, entry } => {
@@ -276,10 +317,67 @@ fn job_for(
         }
         TransferDestination::Folder { folder } => listings.folder_path(folder),
     }
-    .ok_or_else(not_found)?;
-    let sources: Vec<PathBuf> = entries
+    .ok_or_else(|| JerryError::new(ErrorCode::NotFound))?;
+    let sources = sources_of(listings, listing, entries)?
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    Ok(Job {
+        kind,
+        sources,
+        destination: target,
+        names: Vec::new(),
+    })
+}
+
+/// Duplicate's jobs for `entries` of a listing: one per folder they are in, in the order they
+/// come, each copy under a name of its own.
+fn duplicates(listings: &Listings, listing: u32, entries: &[u32]) -> Result<Vec<Job>, JerryError> {
+    let mut jobs: Vec<Job> = Vec::new();
+    let mut taken = Vec::new();
+    for (source, attributes) in sources_of(listings, listing, entries)? {
+        let Some(folder) = source.parent().map(Path::to_path_buf) else {
+            continue; // A drive's root has no folder to be copied in.
+        };
+        let copy = copy_name(&source, attributes & DIRECTORY != 0, &taken)?;
+        let name = copy
+            .file_name()
+            .map(OsStr::to_os_string)
+            .unwrap_or_default();
+        taken.push(copy);
+        match jobs.iter_mut().find(|job| job.destination == folder) {
+            Some(job) => {
+                job.sources.push(source);
+                job.names.push(name);
+            }
+            None => jobs.push(Job {
+                kind: Kind::Copy,
+                sources: vec![source],
+                destination: folder,
+                names: vec![name],
+            }),
+        }
+    }
+    if jobs.is_empty() {
+        return Err(JerryError::new(ErrorCode::NotFound));
+    }
+    Ok(jobs)
+}
+
+/// The exact paths and attributes of `entries` of listing `listing`. Entries the listing no
+/// longer has are left out; with none left it fails with `NotFound`.
+fn sources_of(
+    listings: &Listings,
+    listing: u32,
+    entries: &[u32],
+) -> Result<Vec<(PathBuf, u32)>, JerryError> {
+    let sources: Vec<(PathBuf, u32)> = entries
         .iter()
-        .filter_map(|&entry| listings.entry(listing, entry).map(|(path, ..)| path))
+        .filter_map(|&entry| {
+            listings
+                .entry(listing, entry)
+                .map(|(path, attributes, _)| (path, attributes))
+        })
         .collect();
     if sources.len() < entries.len() {
         tracing::warn!(
@@ -289,13 +387,28 @@ fn job_for(
         );
     }
     if sources.is_empty() {
-        return Err(not_found());
+        return Err(JerryError::new(ErrorCode::NotFound));
     }
-    Ok(Job {
-        kind,
-        sources,
-        destination: target,
-    })
+    Ok(sources)
+}
+
+/// A move ended: search results drop what it took away from their folders (they don't watch
+/// them). Off the queue's lock, which this is called under.
+fn forget_moved(app: &AppHandle, sources: &[PathBuf]) {
+    let Some(listings) = app.try_state::<Listings>() else {
+        return;
+    };
+    let listings = listings.inner().clone();
+    let sources = sources.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        let gone: Vec<PathBuf> = sources
+            .into_iter()
+            .filter(|source| std::fs::symlink_metadata(source).is_err())
+            .collect();
+        if !gone.is_empty() {
+            listings.results_removed(&gone);
+        }
+    });
 }
 
 /// `AccessDenied` on the first of `sources` that takes a system folder with it: the safety net
@@ -332,6 +445,57 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         id
+    }
+
+    #[test]
+    fn duplicate_copies_into_the_same_folder_under_names_of_their_own() {
+        let dir = tempfile::tempdir().expect("temp folder");
+        let root = jerry_core::path::long_path(dir.path()).expect("long path");
+        std::fs::write(root.join("ნახაზი.dwg"), b"x").expect("write");
+        std::fs::write(root.join("ნახაზი (copy).dwg"), b"x").expect("write");
+        std::fs::create_dir(root.join("v1.2")).expect("mkdir");
+        let listings = Listings::default();
+        let listing = open(&listings, &root, 3);
+        let entries: Vec<u32> = (0..3).collect();
+
+        let jobs = duplicates(&listings, listing, &entries).expect("jobs");
+        assert_eq!(jobs.len(), 1, "one folder, one job");
+        let job = &jobs[0];
+        assert_eq!(job.kind, Kind::Copy);
+        assert_eq!(job.destination, root);
+        let pairs: Vec<(String, String)> = job
+            .sources
+            .iter()
+            .zip(&job.names)
+            .map(|(source, name)| {
+                (
+                    source
+                        .file_name()
+                        .expect("a name")
+                        .to_string_lossy()
+                        .into_owned(),
+                    name.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        assert!(
+            pairs.contains(&("v1.2".to_owned(), "v1.2 (copy)".to_owned())),
+            "a folder keeps its dots: {pairs:?}"
+        );
+        // Both drawings count on from `ნახაზი (copy)`, each under a name of its own, whichever
+        // comes first.
+        let mut names: Vec<&str> = pairs.iter().map(|(_, name)| name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            ["v1.2 (copy)", "ნახაზი (copy 2).dwg", "ნახაზი (copy 3).dwg"]
+        );
+
+        let gone = duplicates(&listings, listing, &[99]);
+        assert_eq!(
+            gone.err().map(|error| error.code),
+            Some(ErrorCode::NotFound)
+        );
     }
 
     #[test]
@@ -443,6 +607,7 @@ mod tests {
             kind: Kind::Copy,
             sources: vec![from.join(name)],
             destination: to.clone(),
+            names: Vec::new(),
         });
         let state = || queue.list().jobs[0].state.clone();
         let until = |what: &str, done: &dyn Fn(&TransferState) -> bool| {

@@ -20,7 +20,6 @@ pub mod holders;
 pub mod icons;
 pub mod main_thread;
 pub mod open;
-pub mod paste;
 pub mod placement;
 pub mod recycle;
 pub mod shell_pool;

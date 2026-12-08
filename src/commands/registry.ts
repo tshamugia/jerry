@@ -76,6 +76,13 @@ import {
   reopenTab,
   showTab,
 } from "../features/tabs/commands";
+import {
+  canTransfer,
+  canTransferToOtherPane,
+  duplicate,
+  openTransferTo,
+  transferToOtherPane,
+} from "../features/transfers/start";
 import { openOverlay } from "../stores/overlay";
 import { toggleDensity, toggleHidden, useSettings } from "../stores/settings";
 import { strings } from "../strings";
@@ -251,10 +258,38 @@ export const COMMANDS: readonly Command[] = [
     enabled: canOpenInOtherPane,
     run: sameFolderInOtherPane,
   },
-  { id: "copyToOtherPane", group: "panes", keys: ["F5"], context: "list" },
-  { id: "moveToOtherPane", group: "panes", keys: ["F6"], context: "list" },
-  { id: "copyTo", group: "panes", keys: ["Shift+F5"], context: "list" },
-  { id: "moveTo", group: "panes", keys: ["Shift+F6"], context: "list" },
+  {
+    id: "copyToOtherPane",
+    group: "panes",
+    keys: ["F5"],
+    context: "list",
+    enabled: canTransferToOtherPane,
+    run: () => void transferToOtherPane("copy"),
+  },
+  {
+    id: "moveToOtherPane",
+    group: "panes",
+    keys: ["F6"],
+    context: "list",
+    enabled: canTransferToOtherPane,
+    run: () => void transferToOtherPane("move"),
+  },
+  {
+    id: "copyTo",
+    group: "panes",
+    keys: ["Shift+F5"],
+    context: "list",
+    enabled: canTransfer,
+    run: () => void openTransferTo("copy"),
+  },
+  {
+    id: "moveTo",
+    group: "panes",
+    keys: ["Shift+F6"],
+    context: "list",
+    enabled: canTransfer,
+    run: () => void openTransferTo("move"),
+  },
   { id: "comparePanes", group: "panes", keys: ["Ctrl+F9"], context: "global" },
 
   // View.
@@ -351,7 +386,14 @@ export const COMMANDS: readonly Command[] = [
     enabled: canRename,
     run: startRename,
   },
-  { id: "duplicate", group: "files", keys: ["Ctrl+D"], context: "list" },
+  {
+    id: "duplicate",
+    group: "files",
+    keys: ["Ctrl+D"],
+    context: "list",
+    enabled: canTransfer,
+    run: () => void duplicate(),
+  },
   {
     id: "recycle",
     group: "files",

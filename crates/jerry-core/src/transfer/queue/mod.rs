@@ -81,8 +81,11 @@ pub enum Notice {
     Jobs(TransferList),
     /// How far the running jobs have come, at most every [`PROGRESS_EVERY`].
     Progress(Vec<TransferProgress>),
-    /// A job ended.
-    Ended(Box<TransferEnded>),
+    /// A job ended: what the UI hears, and the job itself (what it was asked to do).
+    Ended {
+        ended: Box<TransferEnded>,
+        job: Arc<Job>,
+    },
 }
 
 /// What the queue needs from Windows' Shell, which core doesn't call (CLAUDE.md): `jerry_win`
@@ -484,7 +487,7 @@ impl Entry {
     /// What to tell the UI as this job ends.
     fn ending(&self, failed: &[Failure]) -> Notice {
         let finished = self.meter.finished;
-        Notice::Ended(Box::new(TransferEnded {
+        let ended = Box::new(TransferEnded {
             id: self.id,
             state: self.state(),
             files: finished.files,
@@ -500,7 +503,11 @@ impl Entry {
                     copied: failure.copied,
                 })
                 .collect(),
-        }))
+        });
+        Notice::Ended {
+            ended,
+            job: Arc::clone(&self.job),
+        }
     }
 
     /// Does `action`, as far as it applies here. Returns true if that ended the job.

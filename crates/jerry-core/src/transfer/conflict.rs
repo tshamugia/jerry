@@ -202,21 +202,65 @@ pub(super) fn kept_names(target: &Path, folder: bool) -> impl Iterator<Item = Pa
     let (base, first) = numbered(stem);
     let (base, extension) = (base.to_vec(), extension.to_vec());
     (first..first.saturating_add(KEPT_NAMES)).map(move |number| {
-        let suffix: Vec<u16> = format!(" ({number})").encode_utf16().collect();
-        let room = MAX_NAME.saturating_sub(suffix.len() + extension.len());
-        let mut keep = base.len().min(room);
-        // Not between the two halves of a surrogate pair.
-        if base
-            .get(keep)
-            .is_some_and(|unit| (0xDC00..=0xDFFF).contains(unit))
-        {
-            keep = keep.saturating_sub(1);
-        }
-        let mut kept = base[..keep].to_vec();
-        kept.extend_from_slice(&suffix);
-        kept.extend_from_slice(&extension);
-        target.with_file_name(OsString::from_wide(&kept))
+        target.with_file_name(fitted(&base, &format!(" ({number})"), &extension))
     })
+}
+
+/// The first free name Duplicate can give `source` in its own folder, other than those in
+/// `taken` (what the same Duplicate gives the items before it): `name (copy).ext`, or the first
+/// free one of `name (copy 2).ext`, `name (copy 3).ext`… A folder (`folder`) keeps its dots. A
+/// name that is a copy already counts on: `name (copy).ext` goes on with `name (copy 2).ext`.
+/// Fails with [`ErrorCode::InvalidName`] if none is free.
+pub fn copy_name(source: &Path, folder: bool, taken: &[PathBuf]) -> Result<PathBuf, JerryError> {
+    copy_names(source, folder)
+        .find(|candidate| {
+            !taken.iter().any(|other| same_place(other, candidate))
+                && probe(candidate).is_err_and(|error| error.code == ErrorCode::NotFound)
+        })
+        .ok_or_else(|| JerryError::new(ErrorCode::InvalidName).at(source))
+}
+
+/// The names Duplicate tries for `source`, in order.
+fn copy_names(source: &Path, folder: bool) -> impl Iterator<Item = PathBuf> + '_ {
+    let name: Vec<u16> = source
+        .file_name()
+        .unwrap_or_default()
+        .encode_wide()
+        .collect();
+    let (stem, extension) = if folder {
+        (name.as_slice(), &[][..])
+    } else {
+        split_extension(&name)
+    };
+    let (base, first) = copied(stem);
+    let (base, extension) = (base.to_vec(), extension.to_vec());
+    (first..first.saturating_add(KEPT_NAMES)).map(move |number| {
+        let suffix = if number == 1 {
+            " (copy)".to_owned()
+        } else {
+            format!(" (copy {number})")
+        };
+        source.with_file_name(fitted(&base, &suffix, &extension))
+    })
+}
+
+/// `base`, `suffix` and `extension` as one name, `base` cut short where the name would be longer
+/// than a file system takes.
+fn fitted(base: &[u16], suffix: &str, extension: &[u16]) -> OsString {
+    let suffix: Vec<u16> = suffix.encode_utf16().collect();
+    let room = MAX_NAME.saturating_sub(suffix.len() + extension.len());
+    let mut keep = base.len().min(room);
+    // Not between the two halves of a surrogate pair.
+    if base
+        .get(keep)
+        .is_some_and(|unit| (0xDC00..=0xDFFF).contains(unit))
+    {
+        keep = keep.saturating_sub(1);
+    }
+    let mut kept = base[..keep].to_vec();
+    kept.extend_from_slice(&suffix);
+    kept.extend_from_slice(extension);
+    OsString::from_wide(&kept)
 }
 
 /// A file name's stem and extension (with its dot): after the last dot, unless that dot starts
@@ -253,9 +297,107 @@ fn numbered(stem: &[u16]) -> (&[u16], u32) {
     }
 }
 
+/// A stem without the copy mark it ends with, and the number to go on from: `a (copy)` is `a`
+/// and 2, `a (copy 4)` is `a` and 5, `a` is `a` and 1 (plain ` (copy)`).
+fn copied(stem: &[u16]) -> (&[u16], u32) {
+    let text = String::from_utf16_lossy(stem);
+    let parsed = text.strip_suffix(')').and_then(|rest| {
+        let (base, mark) = rest.rsplit_once(" (copy")?;
+        let number = match mark {
+            "" => 1,
+            more => more
+                .strip_prefix(' ')
+                .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))?
+                .parse::<u32>()
+                .ok()
+                .filter(|&number| number >= 2)?,
+        };
+        Some((base.encode_utf16().count(), number))
+    });
+    match parsed {
+        // Only where the lossy text maps one to one onto the stem.
+        Some((base, number)) if !text.contains('\u{FFFD}') => {
+            (&stem[..base], number.saturating_add(1))
+        }
+        _ => (stem, 1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn copies(source: &str, folder: bool, count: usize) -> Vec<String> {
+        copy_names(Path::new(source), folder)
+            .take(count)
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn duplicate_names_a_copy_before_its_extension() {
+        assert_eq!(
+            copies(r"\\?\C:\a\ნახაზი.dwg", false, 3),
+            [
+                "ნახაზი (copy).dwg",
+                "ნახაზი (copy 2).dwg",
+                "ნახაზი (copy 3).dwg"
+            ]
+        );
+        assert_eq!(copies(r"\\?\C:\a\v1.2", true, 1), ["v1.2 (copy)"]);
+        assert_eq!(
+            copies(r"\\?\C:\a\.gitignore", false, 1),
+            [".gitignore (copy)"]
+        );
+        assert_eq!(
+            copies(r"\\?\C:\a\archive.tar.gz", false, 1),
+            ["archive.tar (copy).gz"]
+        );
+    }
+
+    #[test]
+    fn a_copy_of_a_copy_counts_on() {
+        assert_eq!(
+            copies(r"\\?\C:\a\a (copy).txt", false, 2),
+            ["a (copy 2).txt", "a (copy 3).txt"]
+        );
+        assert_eq!(
+            copies(r"\\?\C:\a\a (copy 7).txt", false, 1),
+            ["a (copy 8).txt"]
+        );
+        assert_eq!(
+            copies(r"\\?\C:\a\a (copy 1).txt", false, 1),
+            ["a (copy 1) (copy).txt"]
+        );
+        assert_eq!(
+            copies(r"\\?\C:\a\a (copy x)", true, 1),
+            ["a (copy x) (copy)"]
+        );
+        assert_eq!(
+            copies(r"\\?\C:\a\a (2).txt", false, 1),
+            ["a (2) (copy).txt"]
+        );
+    }
+
+    #[test]
+    fn duplicate_takes_the_first_free_name_once() {
+        let dir = tempfile::tempdir().expect("temp folder");
+        let source = dir.path().join("ნახაზი.dwg");
+        std::fs::write(&source, b"x").expect("write");
+        std::fs::write(dir.path().join("ნახაზი (copy).dwg"), b"x").expect("write");
+        let first = copy_name(&source, false, &[]).expect("a name");
+        assert_eq!(first, dir.path().join("ნახაზი (copy 2).dwg"));
+        let second = copy_name(&source, false, std::slice::from_ref(&first)).expect("a name");
+        assert_eq!(second, dir.path().join("ნახაზი (copy 3).dwg"));
+    }
+
+    #[test]
+    fn a_long_name_makes_room_for_its_copy_mark() {
+        let name = format!("{}.dwg", "ა".repeat(260));
+        let copy = copies(&format!(r"\\?\C:\a\{name}"), false, 2).remove(1);
+        assert_eq!(copy.encode_utf16().count(), MAX_NAME);
+        assert!(copy.ends_with(" (copy 2).dwg"));
+    }
 
     fn names(target: &str, folder: bool, count: usize) -> Vec<String> {
         kept_names(Path::new(target), folder)

@@ -12,6 +12,8 @@ import { RenameDialogs } from "../features/rename/RenameDialogs";
 import { SearchDialog } from "../features/search/SearchDialog";
 import { SelectByPattern } from "../features/selection/SelectByPattern";
 import { ConflictDialog } from "../features/transfers/ConflictDialog";
+import { StartDialog } from "../features/transfers/StartDialog";
+import { TransferToDialog } from "../features/transfers/TransferToDialog";
 import { UnfinishedNotice } from "../features/transfers/UnfinishedNotice";
 import { UpdateNotice } from "../features/updates/UpdateNotice";
 import { commands } from "../ipc";
@@ -55,6 +57,8 @@ export function App() {
       <SearchDialog />
       <OpenManyDialog />
       <DeleteDialog />
+      <TransferToDialog />
+      <StartDialog />
       <PropertiesDialog />
       <ConflictDialog />
       <RenameDialogs />

@@ -8,7 +8,8 @@ const BUTTON = "h-8 rounded-ctrl border border-ctrl-border bg-ctrl px-3 text-fg 
 
 /**
  * A clipboard command that failed: which, why, and Retry (the focus starts there: Enter retries,
- * Esc closes). Paste's own trouble (a file in use, no space) Windows shows in its window.
+ * Esc closes). A paste's trouble once it is queued (a file in use, no space) is the transfer
+ * queue's to show.
  */
 export function ClipboardDialog() {
   const failed = useClipboard((state) => state.failed);

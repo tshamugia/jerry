@@ -8,7 +8,7 @@
 //!   and the rest, plus "Preferred DropEffect", which tells Copy (COPY | LINK, as Explorer writes
 //!   it) from Cut (MOVE).
 //! - Paste reads `CF_HDROP` and "Preferred DropEffect", whoever put them there ([`read_files`]).
-//!   After moving the files of a cut, the target says so with "Paste Succeeded" and empties the
+//!   Once Jerry has queued the move of a cut, it says so with "Paste Succeeded" and empties the
 //!   clipboard, as Explorer does ([`finish_cut`]). Jerry moves the files itself, so it never asks
 //!   the source to delete anything, and as a source it never deletes on what a target writes back.
 //! - Jerry's own window hears every change ([`watch`]). Once the clipboard no longer holds Jerry's
@@ -216,7 +216,7 @@ pub fn read_files() -> Result<Option<ClipboardFiles>, JerryError> {
     }))
 }
 
-/// Call once the files of a pasted cut are moved. If the clipboard still holds that cut, tells its
+/// Call once the move of a pasted cut is queued. If the clipboard still holds that cut, tells its
 /// source ("Paste Succeeded" = MOVE without "Performed DropEffect": the files are moved, delete
 /// nothing; MSDN «Handling Shell Data Transfer Scenarios», delete-on-paste) and empties the
 /// clipboard, as Explorer does after pasting a cut, so a second Paste doesn't try to move the
