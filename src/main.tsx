@@ -10,6 +10,7 @@ import { saveSession } from "./features/session/save";
 import { syncFavorites } from "./features/sidebar/favorites";
 import { syncSidebar } from "./features/sidebar/store";
 import { syncTransferNotifications } from "./features/transfers/notify";
+import { syncTransferToasts } from "./features/transfers/toast";
 import { syncAppearance } from "./stores/appearance";
 import { loadKeymap } from "./stores/keymap";
 import { syncSettings } from "./stores/settings";
@@ -39,6 +40,8 @@ syncSidebar();
 syncFavorites();
 syncUpdates();
 syncTransfers();
+// The in-app toast as a transfer finishes well (#53).
+syncTransferToasts();
 // Windows' notifications as transfers end or stop while Jerry isn't in front (#62).
 syncTransferNotifications();
 void loadKeymap();

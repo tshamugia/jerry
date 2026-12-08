@@ -184,6 +184,23 @@ export function InfoIcon() {
   );
 }
 
+/** A toast's 20 px green disc with a check: something done (design: «Toast»). */
+export function DoneIcon() {
+  return (
+    <svg width={20} height={20} viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" className="fill-green" />
+      <path
+        d="M5 8.2l2 2 4-4.2"
+        fill="none"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="stroke-on-green"
+      />
+    </svg>
+  );
+}
+
 /** A menu item's check mark. */
 export function CheckIcon() {
   return (

@@ -57,10 +57,10 @@ type Item = Entry | { sub: "view" | "sortBy" };
 
 /**
  * The file list's context menu (PRD «Context menu»): Jerry's own, short, from the command
- * registry, every command with its shortcut. On items: open, the clipboard, rename and delete,
- * copy path and name, favorites, terminal and Explorer. On the folder: new folder, paste, view,
- * sort, refresh and terminal. Commands not built yet (Quick Look, Duplicate, New
- * file) stay out until they are; "Windows options…" keeps its place at the end (v1.0). The items
+ * registry, every command with its shortcut. On items: open, the clipboard, rename, duplicate and
+ * delete, copy path and name, favorites, terminal and Explorer. On the folder: new folder, paste,
+ * view, sort, refresh and terminal. Commands not built yet (Quick Look, New file) stay out
+ * until they are; "Windows options…" keeps its place at the end (v1.0). The items
  * act on the active pane, which the right click made the list's.
  */
 export function ListMenu({ kind, folder }: { kind: ListMenuKind; folder: Folder }) {

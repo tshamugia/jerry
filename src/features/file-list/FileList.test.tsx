@@ -485,7 +485,7 @@ test("an empty folder says so", async () => {
   expect(screen.getByText("This folder is empty. Drop files here")).toBeInTheDocument();
 });
 
-test("a folder that can't be read says why and offers Retry", async () => {
+test("a folder Windows won't open says why, shows it in Explorer and offers Retry", async () => {
   useSettings.setState({ settings: defaultSettings });
   const core = fakeListings({
     messages: () => [errorMessage(String.raw`{"code":"AccessDenied","path":"C:\\დახურული"}`)],
@@ -495,8 +495,17 @@ test("a folder that can't be read says why and offers Retry", async () => {
   await act(() => tab.open({ kind: "path", path: String.raw`C:\დახურული` }));
 
   expect(
-    await screen.findByText("You don't have permission to access “დახურული”."),
+    await screen.findByText("You don't have permission to open this folder."),
   ).toBeInTheDocument();
+  // Nothing to go back to in a new tab.
+  expect(screen.queryByRole("button", { name: "Go back" })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Show in Explorer" }));
+  await waitFor(() =>
+    expect(core.calls.find((call) => call.cmd === "listing_show_in_explorer")?.args).toEqual({
+      listing: 1,
+    }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() =>
     expect(core.calls.filter((call) => call.cmd === "listing_open").at(-1)?.args.target).toEqual({
@@ -504,6 +513,28 @@ test("a folder that can't be read says why and offers Retry", async () => {
       listing: 1,
     }),
   );
+});
+
+test("a folder that's gone offers Retry and Go back to the folder before", async () => {
+  useSettings.setState({ settings: defaultSettings });
+  let opened = 0;
+  fakeListings({
+    messages: () =>
+      opened++ === 0
+        ? [batchMessage(0, WORK), orderMessage([0, 1, 2, 3]), doneMessage(4, 1, 1)]
+        : [errorMessage(String.raw`{"code":"NotFound","path":"C:\\Work\\Plot"}`)],
+  });
+  const tab = new Tab(7);
+  render(<FileList tab={tab} pane="left" />);
+  await act(() => tab.open({ kind: "path", path: String.raw`C:\Work` }));
+  await act(() => tab.open({ kind: "path", path: String.raw`C:\Work\Plot` }));
+
+  expect(
+    await screen.findByText("“Plot” couldn't be found. It may have been moved or deleted."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Show in Explorer" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+  await waitFor(() => expect(tab.store.getState().index).toBe(0));
 });
 
 test("a slow folder shows the loading bar and its first rows at once", async () => {

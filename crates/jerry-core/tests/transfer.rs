@@ -58,6 +58,7 @@ fn job(kind: Kind, sources: &[&Path], destination: &Path) -> Job {
         kind,
         sources: sources.iter().map(|source| source.to_path_buf()).collect(),
         destination: destination.to_owned(),
+        names: Vec::new(),
     }
 }
 

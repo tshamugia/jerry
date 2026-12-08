@@ -1,12 +1,28 @@
 import { create } from "zustand";
 
-/** A short note in the window's corner: what Jerry did on its own, and why. */
+/** What a toast tells: a note (an "i"), something done (a green check), or a failure (a red "!"). */
+export type ToastTone = "info" | "success" | "error";
+
+/** A toast's action, after its title in accent: "Copied 12 files · Undo". */
+export interface ToastAction {
+  label: string;
+  /** Runs once; the toast goes. */
+  run: () => void;
+}
+
+/** A short note in the window's corner: what Jerry did, on its own or as asked, and why. */
 export interface Toast {
   id: number;
   /** One line, bold. */
   title: string;
   /** A second line, such as a path. */
   detail?: string;
+  /** The second line's tooltip, where the line shortens something (a path cut to its end). */
+  detailHint?: string;
+  /** "info" unless said. */
+  tone?: ToastTone;
+  /** Undo (#56) and the like. None: the title stands alone. */
+  action?: ToastAction;
 }
 
 /** Toasts shown at once; an older one goes when a newer comes. */
@@ -40,4 +56,11 @@ export function dismissToast(id: number): void {
     const toasts = state.toasts.filter((toast) => toast.id !== id);
     return toasts.length === state.toasts.length ? state : { toasts };
   });
+}
+
+/** Runs toast `id`'s action, once, and dismisses it. */
+export function runToastAction(id: number): void {
+  const toast = useToasts.getState().toasts.find((each) => each.id === id);
+  dismissToast(id);
+  toast?.action?.run();
 }

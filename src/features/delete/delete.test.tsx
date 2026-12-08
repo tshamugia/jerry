@@ -223,3 +223,33 @@ test("what stayed is listed, and Retry gives each entry the delete it failed, no
   expect(sent(calls, "delete_recycle")[1]).toEqual({ listing: 1, entries: [0], system: false });
   expect(sent(calls, "delete_permanently")).toEqual([]);
 });
+
+test("an entry Windows refused shows in Explorer; one a program holds doesn't", async () => {
+  const { folder, calls } = await shown({
+    recycled: () => ({
+      ...done,
+      failed: [
+        {
+          entry: 0,
+          error: {
+            code: "InUse",
+            params: { app: "AutoCAD" },
+            path: String.raw`C:\Work\ნახაზი.dwg`,
+          },
+        },
+        { entry: 2, error: { code: "AccessDenied", path: String.raw`C:\Work\b.txt` } },
+      ],
+    }),
+  });
+  folder.setSelection({ selected: new Set([0, 2]), anchor: 0, focused: 0 });
+
+  press("Delete");
+  await screen.findByText("2 items couldn't be deleted.");
+  screen.getByText("“ნახაზი.dwg” is open in AutoCAD. Close it there and try again.");
+  expect(screen.queryByRole("button", { name: "Show in Explorer: ნახაზი.dwg" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show in Explorer: b.txt" }));
+
+  await waitFor(() =>
+    expect(sent(calls, "show_in_explorer")).toEqual([{ listing: 1, entries: [2] }]),
+  );
+});
