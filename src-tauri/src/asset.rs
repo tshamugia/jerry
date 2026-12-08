@@ -63,7 +63,7 @@ pub fn protocol<R: Runtime>(
         return;
     }
     let Some(token) = parse(request.uri().path()) else {
-        responder.respond(status(StatusCode::BAD_REQUEST));
+        responder.respond(with_cors(status(StatusCode::BAD_REQUEST), origin.as_ref()));
         return;
     };
     let previews = context.app_handle().state::<Previews>();
