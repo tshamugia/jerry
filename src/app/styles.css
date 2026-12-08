@@ -77,6 +77,8 @@
   --radius-flyout: var(--jerry-radius-flyout);
   /* Thin bars: a drive's usage, the active-item pill. */
   --radius-bar: 2px;
+  /* The preview panel's well, where the file shows. */
+  --radius-well: 6px;
 
   --shadow-*: initial;
   --shadow-flyout: var(--jerry-shadow);
@@ -91,6 +93,9 @@
   --spacing-caption-btns: calc(3 * var(--jerry-caption-btn-w));
   --spacing-sidebar: var(--jerry-sidebar-w);
   --spacing-preview: var(--jerry-preview-w);
+  /* The preview panel's well (where the file shows) and its metadata's label column. */
+  --spacing-preview-well: 196px;
+  --spacing-preview-label: 84px;
   --spacing-toolbar-btn: var(--jerry-toolbar-btn);
   --spacing-address: var(--jerry-address-h);
   --spacing-filter: var(--jerry-filter-h);

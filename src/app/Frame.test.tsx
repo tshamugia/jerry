@@ -88,6 +88,13 @@ test("a narrow window hides the preview, then the sidebar", () => {
   expect(screen.getByRole("complementary", { name: "Preview" })).toBeInTheDocument();
 });
 
+test("a preview the user hid (Alt+P) leaves its room to the panes", () => {
+  render(<Frame settings={{ ...defaultSettings, showPreview: false }} />);
+  expect(screen.queryByRole("complementary", { name: "Preview" })).toBeNull();
+  expect(screen.queryByRole("separator", { name: "Resize preview" })).toBeNull();
+  expect(columns()).toBe("232px minmax(0, 0.5fr) 1px minmax(0, 0.5fr)");
+});
+
 test("dragging an edge resizes the zone and the drop saves it", () => {
   render(<Frame settings={defaultSettings} />);
   const handle = screen.getByRole("separator", { name: "Resize sidebar" });
@@ -209,7 +216,7 @@ test("the toolbar acts on the pane's tab: Back, Forward and Up as its history al
   expect(tab.store.getState().index).toBe(1);
 });
 
-test("each pane shows its own content, and the preview zone its own", () => {
+test("each pane shows its own content, and the preview zone its own", async () => {
   render(
     <Frame
       settings={defaultSettings}
@@ -221,5 +228,8 @@ test("each pane shows its own content, and the preview zone its own", () => {
   const pane = (name: RegExp) => screen.getByRole("region", { name });
   expect(pane(/^Left pane/)).toHaveTextContent("left list");
   expect(pane(/^Right pane/)).toHaveTextContent("right list");
-  expect(screen.getByRole("complementary", { name: "Preview" })).toHaveTextContent("dev panel");
+  // The preview panel loads on its own; dev builds put the dev panel at its foot.
+  const preview = screen.getByRole("complementary", { name: "Preview" });
+  expect(await within(preview).findByText("dev panel")).toBeInTheDocument();
+  expect(preview).toHaveTextContent("Select a file to preview");
 });

@@ -1,6 +1,8 @@
 import {
   type CSSProperties,
+  lazy,
   type ReactNode,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -23,16 +25,19 @@ interface Props {
   /** Each pane's content: its file list. */
   left?: ReactNode;
   right?: ReactNode;
-  /** The preview panel's content (dev builds: the dev panel, until previews come in v0.3). */
+  /** Dev builds: the dev panel, at the preview panel's foot. */
   previewContent?: ReactNode;
 }
+
+/** The preview panel loads on its own, after the first frame: it isn't on the start path. */
+const PreviewPanel = lazy(() => import("../features/preview/PreviewPanel"));
 
 /**
  * The window's zones, top to bottom: the 40 px title bar (each pane's tabs and the caption
  * buttons), the body (sidebar, two panes or one, preview), the transfer panel while a transfer
  * runs (`TransferPanel`), and the status bar. The sidebar, the pane divider and the preview
- * resize by drag; the sizes are saved in the settings. In a narrow window the preview and then
- * the sidebar hide (`layout.ts`).
+ * resize by drag; the sizes are saved in the settings. Ctrl+B hides the sidebar and Alt+P the
+ * preview; in a narrow window the preview and then the sidebar hide too (`layout.ts`).
  */
 export function Frame({ settings, left, right, previewContent }: Props) {
   const width = useWindowWidth();
@@ -44,6 +49,7 @@ export function Frame({ settings, left, right, previewContent }: Props) {
     { sidebar: sidebar.value, preview: preview.value, split: split.value },
     settings.dualPane,
     settings.showSidebar,
+    settings.showPreview,
   );
   const style = { "--frame-columns": frameColumns(zones) } as CSSProperties;
   useSinglePane(zones.dual);
@@ -99,7 +105,10 @@ export function Frame({ settings, left, right, previewContent }: Props) {
   );
 }
 
-/** The preview panel; it shows the selected file from v0.3. */
+/**
+ * The preview zone: its edge (`children`) and the panel (`features/preview`), which shows the
+ * active pane's selected file. Until its code is in, the zone shows its header alone.
+ */
 function Preview({ children, content }: { children: ReactNode; content: ReactNode }) {
   return (
     <aside
@@ -107,10 +116,15 @@ function Preview({ children, content }: { children: ReactNode; content: ReactNod
       className="relative flex min-h-0 min-w-0 flex-col border-stroke border-l bg-bar"
     >
       {children}
-      <div className="flex h-11 shrink-0 items-center pr-2 pl-4 font-semibold text-fg-2 text-small">
-        {strings.frame.preview}
-      </div>
-      {content && <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">{content}</div>}
+      <Suspense
+        fallback={
+          <div className="flex h-11 shrink-0 items-center pr-2 pl-4 font-semibold text-fg-2 text-small">
+            {strings.frame.preview}
+          </div>
+        }
+      >
+        <PreviewPanel extra={content} />
+      </Suspense>
     </aside>
   );
 }

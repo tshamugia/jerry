@@ -1,7 +1,10 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 
-/** Jerry's custom protocols, which serve binary data to `<img>` (CSP allows only these). */
-export type Protocol = "icon" | "thumb";
+/**
+ * Jerry's custom protocols, which serve binary data to `<img>` and `<video>` (CSP allows only
+ * these): icons, thumbnails, and the file in preview (`asset`, `ipc/preview.ts`).
+ */
+export type Protocol = "icon" | "thumb" | "asset";
 
 /**
  * Unique to this page load. Icon keys and listing ids are numbered per process, so a protocol

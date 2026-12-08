@@ -36,14 +36,26 @@ function minPanes(dual: boolean): number {
   return dual ? 2 * MIN_PANE + DIVIDER : MIN_PANE;
 }
 
-/** `sidebar` false: the user hid it (Ctrl+B), whatever the width. */
-export function layoutZones(width: number, wanted: ZoneSizes, dual = true, sidebar = true): Zones {
+/**
+ * `sidebar` false: the user hid it (Ctrl+B), whatever the width; `preview` false: the user hid
+ * the preview (Alt+P).
+ */
+export function layoutZones(
+  width: number,
+  wanted: ZoneSizes,
+  dual = true,
+  sidebar = true,
+  preview = true,
+): Zones {
   const sidebarWidth = sidebar ? clamp(wanted.sidebar, SIDEBAR_LIMITS.min, SIDEBAR_LIMITS.max) : 0;
-  const preview = clamp(wanted.preview, PREVIEW_LIMITS.min, PREVIEW_LIMITS.max);
+  const previewWidth = clamp(wanted.preview, PREVIEW_LIMITS.min, PREVIEW_LIMITS.max);
   const panes = minPanes(dual);
   const showSidebar = sidebar && width - sidebarWidth >= panes;
-  const showPreview = width - sidebarWidth - preview >= panes;
-  const zones = { sidebar: showSidebar ? sidebarWidth : 0, preview: showPreview ? preview : 0 };
+  const showPreview = preview && width - sidebarWidth - previewWidth >= panes;
+  const zones = {
+    sidebar: showSidebar ? sidebarWidth : 0,
+    preview: showPreview ? previewWidth : 0,
+  };
   return { ...zones, split: clampSplit(wanted.split, panesWidth(width, zones)), dual };
 }
 

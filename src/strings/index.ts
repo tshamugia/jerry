@@ -3,6 +3,7 @@
 import type { SortColumn } from "../ipc";
 import { clipboardStrings } from "./clipboard";
 import { deleteStrings } from "./delete";
+import { previewStrings } from "./preview";
 import { renameStrings } from "./rename";
 import { searchStrings } from "./search";
 import { sessionStrings } from "./session";
@@ -276,6 +277,8 @@ export const strings = {
   transfers: transferStrings,
   /** Deep search (Ctrl+Shift+F) and its results tabs. */
   search: searchStrings,
+  /** The preview panel (Alt+P). */
+  preview: previewStrings,
   /** Select by pattern (Ctrl+Shift+A). */
   selectByPattern: {
     title: "Select by pattern",

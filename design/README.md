@@ -103,9 +103,10 @@ Where the mockup is wrong and the build follows the PRD:
 3. **No tags:** drop the palette's `#` tags prefix. The preview's Tags row shows only the file's own Windows property.
 4. **No "Copy newer files to other pane"** (`Ctrl+Shift+F5`): sync is out of scope. Compare panes + `F5` covers it.
 5. **Font size** (PRD Appearance setting, default 100 %) still needs a control on the Settings screen.
-6. **Checksum** row in the preview metadata isn't in the PRD; compute on demand or leave out.
+6. **Checksum** and **Producer** rows in the preview metadata aren't in the PRD: the build leaves them out. It adds **Dimensions** (an image's or a video's size in pixels), which the PRD lists. The page pager under the well comes with the PDF viewer (#70).
 
 Where the mockup breaks its own rules, and the build follows the rule:
 
 1. **App mark** in the title bar is filled with Jerry blue (`--jerry-brand`, the app icon's tile), not the accent: the accent is only for selection, progress, focus and the active-pane bar.
 2. **Caption buttons** use Windows' own glyphs (Segoe Fluent Icons, Segoe MDL2 Assets on Windows 10) and Windows 11's hover colors (`--jerry-subtle-hover`, `--jerry-caption-close`), which the canvas doesn't draw.
+3. **Preview's Open button** is the primary dialog button (semibold on `ctrl`), not filled with the accent, for the same reason.

@@ -262,6 +262,34 @@ export function SidebarIcon() {
   );
 }
 
+/** Show or hide the preview: a window with its right column marked off. */
+export function PreviewPaneIcon() {
+  return (
+    <Icon>
+      <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+      <path d="M10 2.5v11" />
+    </Icon>
+  );
+}
+
+/** Open in the default app: an arrow out of a box. */
+export function OpenIcon() {
+  return (
+    <Icon>
+      <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v4h-9v-9h4" />
+    </Icon>
+  );
+}
+
+/** Only in the cloud: OneDrive's online-only outline. */
+export function CloudIcon() {
+  return (
+    <Icon>
+      <path d="M4.5 12.5h7a3 3 0 0 0 .4-6A4 4 0 0 0 4.2 7.3a2.6 2.6 0 0 0 .3 5.2z" />
+    </Icon>
+  );
+}
+
 /** Settings: the design's gear. */
 export function SettingsIcon() {
   return (

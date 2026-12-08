@@ -1,6 +1,7 @@
 //! Jerry's Tauri shell: windows, IPC commands, events and protocols. Thin glue only: file work
 //! lives in `jerry-core`, Shell and COM work in `jerry-win`.
 
+pub mod asset;
 pub mod clipboard;
 pub mod delete;
 #[cfg(debug_assertions)]
@@ -15,6 +16,7 @@ pub mod jobs;
 pub mod listing;
 pub mod logging;
 pub mod navigation;
+pub mod preview;
 pub mod rename;
 pub mod results;
 pub mod search;
@@ -120,6 +122,9 @@ macro_rules! commands {
             search::search_history_list,
             search::search_history_add,
             search::search_history_remove,
+            preview::preview_open,
+            preview::preview_close,
+            preview::preview_properties,
             transfers::transfer_enqueue,
             transfers::transfer_control,
             transfers::transfer_reorder,
@@ -274,8 +279,11 @@ pub fn run() -> tauri::Result<()> {
         .manage(search::Searches::default())
         .manage(updates::Updates::default())
         .manage(jerry_win::thumbnails::Thumbnails::new())
+        .manage(jerry_win::properties::Properties::new())
+        .manage(preview::Previews::default())
         .register_asynchronous_uri_scheme_protocol(icons::SCHEME, icons::protocol)
         .register_asynchronous_uri_scheme_protocol(thumbnails::SCHEME, thumbnails::protocol)
+        .register_asynchronous_uri_scheme_protocol(asset::SCHEME, asset::protocol)
         .invoke_handler(builder.invoke_handler())
         .on_window_event(|window, event| match event {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == window::MAIN => {
@@ -285,7 +293,10 @@ pub fn run() -> tauri::Result<()> {
             }
             WindowEvent::CloseRequested { api, .. } => instance::close_requested(window, api),
             WindowEvent::Focused(true) => instance::focused(window),
-            WindowEvent::Destroyed => instance::destroyed(window),
+            WindowEvent::Destroyed => {
+                instance::destroyed(window);
+                window.state::<preview::Previews>().close(window.label());
+            }
             _ => {}
         })
         .setup(move |app| {

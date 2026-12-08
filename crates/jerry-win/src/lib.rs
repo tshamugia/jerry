@@ -19,6 +19,7 @@ pub mod main_thread;
 pub mod open;
 pub mod paste;
 pub mod placement;
+pub mod properties;
 pub mod recycle;
 pub mod shell_pool;
 pub mod thumbnails;
