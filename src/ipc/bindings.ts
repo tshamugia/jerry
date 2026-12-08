@@ -791,7 +791,7 @@ export type FolderSave = {
 
 /**  The view, sort and columns a folder shows with. */
 export type FolderView = {
-	/**  Details, List or Grid. v0.1 has only Details (List and Grid come in v0.3). */
+	/**  Details, List or Grid. */
 	view: View,
 	sort: Sort,
 	columns: ColumnLayout,

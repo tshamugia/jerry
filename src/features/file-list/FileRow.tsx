@@ -6,6 +6,7 @@ import { Attribute } from "../../stores/entries";
 import { RenameField } from "../rename/RenameField";
 import { NUMERIC, WIDTH_CLASS } from "./cells";
 import { dateText, extensionOf, nameText, sizeCell, typeName } from "./format";
+import { cutClass, dimClass, FOCUS_RING, fillClass } from "./look";
 
 export interface FileRowProps {
   id: number;
@@ -67,12 +68,10 @@ export const FileRow = memo(function FileRow(props: FileRowProps) {
     cut,
   } = props;
   const folder = (attributes & Attribute.directory) !== 0;
-  const background = selected ? (activePane ? "bg-sel" : "bg-sel-inactive") : "hover:bg-hover";
+  const background = fillClass(selected, activePane);
   // The cells, not the row: the selection's tint stays as it is.
-  const faded = cut && !editing ? "opacity-50" : "";
-  const focus = focused
-    ? "group-focus-visible:-outline-offset-2 group-focus-visible:outline-2 group-focus-visible:outline-focus"
-    : "";
+  const faded = cutClass(cut, editing);
+  const focus = focused ? FOCUS_RING : "";
   return (
     <div
       id={`${idPrefix}${id}`}
@@ -112,8 +111,7 @@ function NameCell({
   first,
   faded,
 }: FileRowProps & { folder: boolean; first: boolean; faded: string }) {
-  // Hidden and system entries show only with "Show hidden" on, dimmed.
-  const dimmed = (attributes & (Attribute.hidden | Attribute.system)) !== 0 ? "opacity-60" : "";
+  const dimmed = dimClass(attributes);
   return (
     <div
       role="gridcell"

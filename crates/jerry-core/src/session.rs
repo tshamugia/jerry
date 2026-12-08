@@ -188,7 +188,7 @@ impl SessionPane {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderView {
-    /// Details, List or Grid. v0.1 has only Details (List and Grid come in v0.3).
+    /// Details, List or Grid.
     pub view: View,
     pub sort: Sort,
     pub columns: ColumnLayout,

@@ -150,6 +150,9 @@ describe("the shortcut table", () => {
         group: "view",
         title: "View",
         rows: [
+          { id: "detailsView", title: "Details view", keys: ["Ctrl+Shift+1"] },
+          { id: "listView", title: "List view", keys: ["Ctrl+Shift+2"] },
+          { id: "gridView", title: "Grid view", keys: ["Ctrl+Shift+3"] },
           { id: "toggleHidden", title: "Show or hide hidden files", keys: ["Ctrl+H"] },
           { id: "toggleSidebar", title: "Show or hide sidebar", keys: ["Ctrl+B"] },
           { id: "toggleDensity", title: "Row density", keys: ["Ctrl+Alt+D"] },
@@ -303,6 +306,9 @@ describe("the shortcut table", () => {
         group: "view",
         title: "View",
         rows: [
+          { id: "detailsView", title: "Details view", keys: ["Ctrl+Shift+1"] },
+          { id: "listView", title: "List view", keys: ["Ctrl+Shift+2"] },
+          { id: "gridView", title: "Grid view", keys: ["Ctrl+Shift+3"] },
           { id: "toggleHidden", title: "Show or hide hidden files", keys: ["Ctrl+H"] },
           { id: "toggleSidebar", title: "Show or hide sidebar", keys: ["Ctrl+B"] },
           { id: "toggleDensity", title: "Row density", keys: ["Ctrl+Alt+R"] },
