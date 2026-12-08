@@ -26,6 +26,7 @@ import { pasteEntries, useClipboardHasFiles } from "../clipboard/clipboard";
 import { startDelete } from "../delete/flow";
 import { chosenItems } from "../navigation/open";
 import { openInTerminal } from "../navigation/shell";
+import { canStopCalculating } from "../properties/sizes";
 import { shownRows } from "../selection/commands";
 import { addFavorite } from "../sidebar/favorites";
 import { VIEW_COMMANDS, VIEWS } from "./view";
@@ -58,7 +59,7 @@ type Item = Entry | { sub: "view" | "sortBy" };
  * The file list's context menu (PRD «Context menu»): Jerry's own, short, from the command
  * registry, every command with its shortcut. On items: open, the clipboard, rename and delete,
  * copy path and name, favorites, terminal and Explorer. On the folder: new folder, paste, view,
- * sort, refresh and terminal. Commands not built yet (Quick Look, Duplicate, Properties, New
+ * sort, refresh and terminal. Commands not built yet (Quick Look, Duplicate, New
  * file) stay out until they are; "Windows options…" keeps its place at the end (v1.0). The items
  * act on the active pane, which the right click made the list's.
  */
@@ -141,7 +142,15 @@ function itemGroups(folder: Folder, files: boolean | undefined, results: boolean
         ? []
         : [{ id: "addFavorite", run: () => void addFavorite(oneFolder) } as const]),
     ],
-    [{ id: "openInTerminal" }, { id: "showInExplorer" }, { id: "properties" }],
+    [
+      { id: "openInTerminal" },
+      { id: "showInExplorer" },
+      // Calculate size on folders, Stop while one of them is counted (#74).
+      ...(folders.length === 0
+        ? []
+        : [{ id: canStopCalculating() ? "stopCalculateSize" : "calculateSize" } as const]),
+      { id: "properties" },
+    ],
     [{ id: "windowsOptions", reserved: true }],
   ];
 }

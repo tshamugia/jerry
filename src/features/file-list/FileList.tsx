@@ -29,6 +29,7 @@ import { ContextMenu, openContextMenuAt } from "../../ui/ContextMenu";
 import { useCutRows } from "../clipboard/clipboard";
 import { openItems } from "../navigation/open";
 import { nothingFocused } from "../navigation/panes";
+import { sizeCellOf, useListingSizes } from "../properties/sizes";
 import { beginRename, cancelRename, useRename } from "../rename/rename";
 import { selectionOf } from "../selection/commands";
 import {
@@ -111,6 +112,7 @@ function ViewList({ view, tab, pane }: { view: View; tab: Tab; pane: PaneSide })
   const selected = useFolder(folder, (state) => state.selected);
   const focused = useFolder(folder, (state) => state.focused);
   const cutRows = useCutRows(listing, status === "ready");
+  const calculated = useListingSizes(listing);
   const activePane = useWindow((state) => state.activePane === pane);
   const showExtensions = useSetting("showExtensions") ?? true;
   const foldersFirst = useSetting("foldersFirst") ?? true;
@@ -439,6 +441,8 @@ function ViewList({ view, tab, pane }: { view: View; tab: Tab; pane: PaneSide })
       const row = rowProps(index);
       const { id } = row;
       const location = entries.location(id);
+      const counted = calculated?.get(id);
+      const sizeCell = counted && sizeCellOf(counted);
       return (
         <FileRow
           key={id}
@@ -450,6 +454,8 @@ function ViewList({ view, tab, pane }: { view: View; tab: Tab; pane: PaneSide })
             location === undefined || root === undefined ? location : locationText(location, root)
           }
           size={entries.sizes[id] ?? 0}
+          calculatedSize={sizeCell ? sizeCell.text : undefined}
+          calculatedTitle={sizeCell ? sizeCell.title : undefined}
           modified={entries.modified[id] ?? 0}
           created={entries.created[id] ?? 0}
           icon={iconOf(id, ICON_PX)}

@@ -3,6 +3,7 @@
 import type { SortColumn } from "../ipc";
 import { clipboardStrings } from "./clipboard";
 import { deleteStrings } from "./delete";
+import { propertiesStrings } from "./properties";
 import { renameStrings } from "./rename";
 import { searchStrings } from "./search";
 import { sessionStrings } from "./session";
@@ -214,6 +215,8 @@ export const strings = {
     recycle: "Move to Recycle Bin",
     deletePermanently: "Delete permanently",
     properties: "Properties",
+    calculateSize: "Calculate size",
+    stopCalculateSize: "Stop calculating size",
     copyPath: "Copy path",
     copyName: "Copy name",
     openInTerminal: "Open in Terminal",
@@ -260,6 +263,8 @@ export const strings = {
   },
   /** Deleting (Del, Shift+Del). */
   deleting: deleteStrings,
+  /** Properties (Alt+Enter) and Calculate size. */
+  properties: propertiesStrings,
   /** New folder (Ctrl+Shift+N) and inline rename (F2). */
   rename: renameStrings,
   /** Session restore and its toasts. */

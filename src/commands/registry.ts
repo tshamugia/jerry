@@ -33,6 +33,13 @@ import {
   openInTerminal,
   showInExplorer,
 } from "../features/navigation/shell";
+import { canShowProperties, showProperties } from "../features/properties/flow";
+import {
+  calculateChosenSizes,
+  canCalculateSize,
+  canStopCalculating,
+  stopChosenSizes,
+} from "../features/properties/sizes";
 import {
   canCreateFolder,
   cancelRename,
@@ -361,7 +368,31 @@ export const COMMANDS: readonly Command[] = [
     enabled: canDelete,
     run: () => void startDelete(true),
   },
-  { id: "properties", group: "files", keys: ["Alt+Enter"], context: "list" },
+  {
+    id: "properties",
+    group: "files",
+    keys: ["Alt+Enter"],
+    context: "list",
+    enabled: canShowProperties,
+    run: () => void showProperties(),
+  },
+  // No shortcuts in the PRD: the context menu has them on folders, and the palette (v1.0).
+  {
+    id: "calculateSize",
+    group: "files",
+    keys: [],
+    context: "list",
+    enabled: canCalculateSize,
+    run: calculateChosenSizes,
+  },
+  {
+    id: "stopCalculateSize",
+    group: "files",
+    keys: [],
+    context: "list",
+    enabled: canStopCalculating,
+    run: stopChosenSizes,
+  },
   {
     id: "copyPath",
     group: "files",
