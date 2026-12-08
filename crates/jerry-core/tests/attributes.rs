@@ -1,5 +1,6 @@
 //! Item details and the Read-only and Hidden toggles on real temp files: Georgian names, paths past
-//! 260 characters, folders, other attributes kept, and items that are gone.
+//! 260 characters, folders, other attributes kept, items that are gone, and the record Undo (#56)
+//! gets of each change.
 
 #![allow(
     clippy::expect_used,
@@ -13,6 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use jerry_core::ErrorCode;
 use jerry_core::attributes::{AttributeChange, AttributesChanged, details, set_attributes};
+use jerry_core::file_id::file_id;
 use jerry_core::path::long_path;
 use tempfile::TempDir;
 use windows::Win32::Storage::FileSystem::{
@@ -102,6 +104,7 @@ fn read_only_and_hidden_turn_on_and_off() {
     let dir = temp();
     let path = file(dir.path(), "ანგარიში.pdf", 10);
     let before = attributes(&path);
+    let item = details(&path).expect("details");
 
     let changed = set_attributes(&path, change(Some(true), Some(true)))
         .expect("set")
@@ -110,11 +113,20 @@ fn read_only_and_hidden_turn_on_and_off() {
         changed,
         AttributesChanged {
             path: path.clone(),
+            file_id: Some(file_id(&path, false).expect("id")),
+            size: 10,
+            modified: item.modified,
             before,
             after: before | READ_ONLY | HIDDEN,
         }
     );
     assert_eq!(attributes(&path), before | READ_ONLY | HIDDEN);
+    // What Undo (#56) checks stays as recorded: setting attributes doesn't write the file.
+    let after = details(&path).expect("details");
+    assert_eq!(
+        (after.size, after.modified),
+        (changed.size, changed.modified)
+    );
 
     // Already so: nothing to change.
     assert_eq!(set_attributes(&path, change(Some(true), None)), Ok(None));
@@ -156,6 +168,8 @@ fn a_folder_gets_hidden_but_keeps_its_read_only_attribute() {
         .expect("set")
         .expect("hidden changed");
     assert_eq!(changed.after, before | HIDDEN);
+    assert_eq!(changed.file_id, Some(file_id(&folder, false).expect("id")));
+    assert_eq!(changed.size, 0);
     assert_eq!(
         attributes(&folder) & READ_ONLY,
         0,
@@ -177,9 +191,13 @@ fn paths_past_260_characters_change() {
     let path = file(dir.path(), &format!("{deep}ბოლო ნახაზი.dwg"), 3);
     assert!(jerry_core::error::display_path(&path).chars().count() > 300);
 
-    set_attributes(&path, change(Some(true), None)).expect("set");
+    let changed = set_attributes(&path, change(Some(true), None))
+        .expect("set")
+        .expect("read-only changed");
     assert_eq!(attributes(&path) & READ_ONLY, READ_ONLY);
     assert_eq!(details(&path).expect("details").size, 3);
+    assert_eq!(changed.size, 3);
+    assert_eq!(changed.file_id, Some(file_id(&path, false).expect("id")));
     writable(&path);
 }
 

@@ -4,12 +4,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::fs::OpenOptions;
 use std::num::NonZero;
 use std::ops::ControlFlow;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -17,14 +14,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, HANDLE, WIN32_ERROR};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, WIN32_ERROR};
 use windows::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 use windows::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO,
-    FIND_FIRST_EX_LARGE_FETCH, FileIdInfo, FindExInfoBasic, FindExSearchNameMatch,
-    FindFirstFileExW, FindNextFileW, GetFileInformationByHandle, GetFileInformationByHandleEx,
-    WIN32_FIND_DATAW,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT,
+    FIND_FIRST_EX_LARGE_FETCH, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW,
+    FindNextFileW, WIN32_FIND_DATAW,
 };
 use windows::core::PCWSTR;
 
@@ -32,6 +27,7 @@ use super::query::Matcher;
 use super::{BATCH_INTERVAL, SearchBatch, SearchProgress, SearchQuery};
 use crate::delete::{NAME_SURROGATE, is_within};
 use crate::error::{ErrorCode, JerryError};
+use crate::file_id::file_id;
 use crate::listing::{
     Entries, FindHandle, MAX_BATCH, find_data_name, folder_error, is_dot_entry, list_error,
 };
@@ -43,13 +39,6 @@ const PIECE: usize = 256;
 /// A folder's task looks at the clock once per this many entries: to hand on what it has and
 /// count what it checked, for a big folder on a slow share.
 const CLOCK_EVERY: u64 = 32;
-
-/// `FILE_READ_ATTRIBUTES`: enough to ask a folder for its file ID.
-const FILE_READ_ATTRIBUTES: u32 = 0x80;
-
-/// `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`: asking for an ID gets in no one's
-/// way.
-const SHARE_ALL: u32 = 0x7;
 
 const BACKSLASH: u16 = b'\\' as u16;
 
@@ -465,42 +454,12 @@ fn same_text(a: &[u16], b: &[u16]) -> bool {
     unsafe { CompareStringOrdinal(a, b, true) == CSTR_EQUAL }
 }
 
-/// The volume and file ID of `folder` (a wide long path), what a link leads to rather than the
-/// link. The folder is opened for its attributes only: nothing is read from it, and a OneDrive
-/// folder stays as it is. `None` if it can't be opened.
+/// The identity of `folder` (a wide long path), what a link leads to rather than the link. `None`
+/// if it can't be opened.
 fn folder_key(folder: &[u16]) -> Option<FolderKey> {
     let path = PathBuf::from(OsString::from_wide(folder));
-    let file = OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .share_mode(SHARE_ALL)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
-        .open(path)
-        .ok()?;
-    let handle = HANDLE(file.as_raw_handle());
-    let mut id = FILE_ID_INFO::default();
-    // SAFETY: `handle` stays open while `file` lives; `id` is a FILE_ID_INFO of the size given.
-    let by_id = unsafe {
-        GetFileInformationByHandleEx(
-            handle,
-            FileIdInfo,
-            (&raw mut id).cast(),
-            size_of::<FILE_ID_INFO>() as u32,
-        )
-    };
-    if by_id.is_ok() {
-        return Some((
-            id.VolumeSerialNumber,
-            u128::from_le_bytes(id.FileId.Identifier),
-        ));
-    }
-    // FAT and some shares have no 128-bit IDs.
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: as above; `info` is the structure the call fills.
-    unsafe { GetFileInformationByHandle(handle, &mut info) }.ok()?;
-    Some((
-        u64::from(info.dwVolumeSerialNumber),
-        (u128::from(info.nFileIndexHigh) << 32) | u128::from(info.nFileIndexLow),
-    ))
+    let key = file_id(&path, true).ok()?;
+    Some((key.volume, key.id))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

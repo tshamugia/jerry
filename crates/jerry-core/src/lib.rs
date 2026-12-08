@@ -11,6 +11,7 @@ pub mod delete;
 pub mod drives;
 pub mod error;
 pub mod favorites;
+pub mod file_id;
 pub mod job;
 pub mod listing;
 pub mod name;
