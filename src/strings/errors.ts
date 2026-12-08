@@ -72,15 +72,17 @@ export type NextStep = "retry" | "showInExplorer" | "skip";
  * What the user can do about `error` (PRD «შეცდომები…»), best first; each place offers those it
  * can. Retry once the cause is gone (the program closed, space freed, the drive back), Show in
  * Explorer where Windows refused something on an item that is there (Explorer can ask for
- * access), Skip to leave the item as it is.
+ * access), Skip to leave the item as it is. A file another program holds gets no Show in
+ * Explorer, as in the PRD: Explorer's shell extensions read the file it selects, and one that
+ * can't (Office's, 08.12.2026) took Explorer and the taskbar down with it.
  */
 export function nextSteps(error: JerryError): NextStep[] {
   switch (error.code) {
     case "AccessDenied":
       return ["showInExplorer", "retry", "skip"];
-    case "InUse":
     case "Os":
       return ["retry", "showInExplorer", "skip"];
+    case "InUse":
     case "NoSpace":
     case "DeviceGone":
     case "Internal":

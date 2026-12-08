@@ -322,7 +322,7 @@ test("a job that ended with failed items leaves a summary with the list and Retr
   expect(panel()).toBeNull();
 });
 
-test("a failed item Windows refused or another program holds shows in Explorer", async () => {
+test("a failed item Windows refused shows in Explorer; a locked or gone one doesn't", async () => {
   const calls = fakeCore();
   await follow();
   render(<TransferPanel />);
@@ -360,11 +360,11 @@ test("a failed item Windows refused or another program holds shows in Explorer",
   expect(locked).toHaveTextContent(
     "“ნახაზი.dwg” is open in AutoCAD Application. Close it there and try again.",
   );
-  // Explorer can't show what's gone.
+  // Explorer can't show what's gone, and its shell extensions would read the locked file.
+  expect(locked && within(locked).queryByRole("button")).toBeNull();
   expect(gone && within(gone).queryByRole("button")).toBeNull();
-  fireEvent.click(button("Show in Explorer: ნახაზი.dwg"));
   fireEvent.click(button("Show in Explorer: secret.xlsx"));
-  await waitFor(() => expect(calls).toEqual(["show 1 0", "show 1 2"]));
+  await waitFor(() => expect(calls).toEqual(["show 1 2"]));
 });
 
 test("a summary can be dismissed, and closed it shows in the status bar", async () => {

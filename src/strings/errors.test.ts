@@ -121,9 +121,9 @@ describe("nextSteps", () => {
       "retry",
       "skip",
     ]);
+    // Not to Explorer: its shell extensions would read the locked file it selects.
     expect(nextSteps({ code: "InUse", params: { app: "AutoCAD" }, path: at })).toEqual([
       "retry",
-      "showInExplorer",
       "skip",
     ]);
     expect(nextSteps({ code: "NotFound", path: at })).not.toContain("showInExplorer");
