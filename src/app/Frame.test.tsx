@@ -1,6 +1,6 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import type { Settings } from "../ipc";
 import { fakeListings } from "../ipc/listing.testing";
 import { useSettings } from "../stores/settings";
@@ -17,6 +17,12 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 };
+
+// The preview panel is `lazy`: load its code here, so a test waits only for React to show it,
+// not for its first import, which can take seconds on a busy machine.
+beforeAll(async () => {
+  await import("../features/preview/PreviewPanel");
+});
 
 beforeEach(() => {
   calls = [];
