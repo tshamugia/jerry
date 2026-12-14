@@ -15,7 +15,8 @@ import { checkName, foldName, type NameProblem } from "./name";
  * saves, Esc keeps the old name, Tab saves and goes on to the next row; leaving the field saves
  * too. The field says why a name can't be saved as the user types (`name.ts`, the core's rules,
  * and names the folder already has); changing the extension asks first. Ctrl+Shift+N makes
- * "New folder" (numbered when taken) and opens its name the same way.
+ * "New folder" (numbered when taken) and opens its name the same way; a new file (`newFile.ts`) has
+ * its name before it is made.
  */
 
 /** What Enter or Tab does once the name is saved: stop, or go on to the next row. */
@@ -282,24 +283,24 @@ function problemOf(current: Editing, text: string): NameProblem | undefined {
   }
   // A change of case only is the entry's own name.
   const folded = foldName(name);
-  if (folded !== foldName(current.original) && takenNames(current.folder, current.id).has(folded)) {
+  const place = current.folder.store.getState().entries.location(current.id);
+  if (folded !== foldName(current.original) && takenNames(current.folder, place).has(folded)) {
     return { kind: "taken", name };
   }
   return undefined;
 }
 
 /**
- * The names next to entry `id`, folded (`foldName`), hidden entries' too: the folder's, or in
- * search results those found in the same folder (#66). Kept until the folder changes.
+ * The names `folder` has, folded (`foldName`), hidden entries' too; in search results those found
+ * in the folder `place` (`Entries.location`, #66). Kept until the folder changes.
  */
 const taken = new WeakMap<
   Folder,
   { version: number; place: string | undefined; names: Set<string> }
 >();
 
-function takenNames(folder: Folder, id: number): Set<string> {
+export function takenNames(folder: Folder, place?: string): Set<string> {
   const { entries, version } = folder.store.getState();
-  const place = entries.location(id);
   const cached = taken.get(folder);
   if (cached?.version === version && cached.place === place) {
     return cached.names;
@@ -364,7 +365,7 @@ function waitFor(
   }
 }
 
-/** Whether Ctrl+Shift+N can make a folder in the active pane's folder. */
+/** Whether Ctrl+Shift+N and Ctrl+Alt+N can make something in the active pane's folder. */
 export function canCreateFolder(): boolean {
   const state = activeFolder()?.store.getState();
   return (
@@ -396,7 +397,21 @@ export async function newFolder(): Promise<void> {
     useRename.setState({ createFailed: { error: result.error } });
     return;
   }
-  const name = result.data;
+  whenCreated(folder, listing, from, result.data, (id) => beginRename(folder, id));
+}
+
+/**
+ * Calls `then` with the entry `name`, which the core just made in the folder `listing` shows, once
+ * the list shows it: an entry past the first `from`, those that were there before. The quick filter
+ * goes if it would hide it.
+ */
+export function whenCreated(
+  folder: Folder,
+  listing: number,
+  from: number,
+  name: string,
+  then: (id: number) => void,
+): void {
   const { filter } = folder.store.getState();
   if (filter !== "" && !wildcardMatcher(filter)(name)) {
     folder.setFilter("");
@@ -412,7 +427,7 @@ export async function newFolder(): Promise<void> {
         if (indexOf(shownRows(folder), id) === undefined) {
           return false;
         }
-        beginRename(folder, id);
+        then(id);
         return true;
       }
     }

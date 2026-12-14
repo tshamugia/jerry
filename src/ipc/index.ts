@@ -27,6 +27,7 @@ export type {
   CaptionButton,
   CaptionButtonRect,
   ClickToOpen,
+  ClipboardContent,
   ConflictAnswer,
   ConflictChoice,
   ConflictItem,

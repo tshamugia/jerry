@@ -133,6 +133,8 @@ export const strings = {
       view: "View",
       hiddenFiles: "Hidden files",
       compactRows: "Compact rows",
+      /** Paste, when the clipboard holds no files but what it can save as one. */
+      pasteAs: { text: "Paste as .txt", image: "Paste as .png" },
       sortBy: "Sort by",
       ascending: "Ascending",
       descending: "Descending",
@@ -211,7 +213,7 @@ export const strings = {
     toggleSelection: "Toggle focused item",
     clearSelection: "Clear selection",
     newFolder: "New folder",
-    newFile: "New file",
+    newFile: "New file…",
     rename: "Rename",
     duplicate: "Duplicate",
     recycle: "Move to Recycle Bin",
