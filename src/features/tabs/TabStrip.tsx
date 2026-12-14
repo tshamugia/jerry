@@ -29,6 +29,7 @@ import { strings } from "../../strings";
 import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/ContextMenu";
 import { IconButton } from "../../ui/IconButton";
 import { CloseIcon, FolderIcon, PinIcon, PlusIcon, SearchIcon } from "../../ui/icons";
+import { dropOn } from "../drop/spot";
 import { focusListSoon } from "../filter/focus";
 import { openInOtherPane } from "../navigation/panes";
 import { dateField, filtersText } from "../search/query";
@@ -217,6 +218,8 @@ function TabView({
   );
 
   const common = {
+    // Files dropped on a tab go into its folder; search results have none.
+    ...(entry && !entry.search && dropOn({ kind: "folder", folder: entry.folder }, entry.name)),
     ref: drag?.ref,
     style: drag?.style,
     title: tooltip,

@@ -150,6 +150,20 @@ export const commands = {
 	 */
 	dragStart: (listing: number, entries: number[]) => typedError<null, JerryError>(__TAURI_INVOKE("drag_start", { listing, entries })),
 	/**
+	 *  The page's answer to event `seq` of drag `session`: what is under the cursor, or null for
+	 *  nothing that is a folder. Returns what a drop there would do, for the highlight. Windows gets
+	 *  the answer with the next `DragOver`. Also for the right button's menu, after `dnd:drop`.
+	 */
+	dropTargetUpdate: (session: number, seq: number, target: DropTarget | null) => typedError<DropOffer, JerryError>(__TAURI_INVOKE("drop_target_update", { session, seq, target })),
+	/**
+	 *  Ends the drop `session`: on `place`, what is under the point `dnd:drop` gave, with `action`
+	 *  from the right button's menu, or null for what the keys said. Null for `place` drops it
+	 *  nowhere (nothing under it, or the menu's Cancel). A copy or a move goes to the transfer queue;
+	 *  an action that isn't possible there does nothing. `NotFound` if the folder can't be found any
+	 *  more, and what Windows says when a shortcut can't be made.
+	 */
+	dropFinish: (session: number, place: DropPlace | null, action: DropAction | null) => typedError<null, JerryError>(__TAURI_INVOKE("drop_finish", { session, place, action })),
+	/**
 	 *  Whether deleting `entries` of listing `listing` takes a system folder with it, so the UI asks
 	 *  again. Entries the listing no longer has don't count.
 	 */
@@ -481,6 +495,9 @@ export const commands = {
 export const events = {
 	appearanceChanged: makeEvent<AppearanceChanged, AppearanceChanged>("appearance:changed"),
 	clipboardChanged: makeEvent<ClipboardChanged, ClipboardChanged>("clipboard:changed"),
+	dndDrop: makeEvent<DragDropped, DragDropped>("dnd:drop"),
+	dndLeave: makeEvent<DragLeft, DragLeft>("dnd:leave"),
+	dndOver: makeEvent<DragOver, DragOver>("dnd:over"),
 	drivesChanged: makeEvent<DrivesChanged, DrivesChanged>("drives:changed"),
 	favoritesChanged: makeEvent<FavoritesChanged, FavoritesChanged>("favorites:changed"),
 	launchOpened: makeEvent<LaunchOpened, LaunchOpened>("launch:opened"),
@@ -673,6 +690,47 @@ export type DragAction =
 "windows" | "copy" | "move";
 
 /**
+ *  Sent to the window when the files were dropped on it, at a point like [`DragOver`]'s. End it
+ *  with `drop_finish`.
+ */
+export type DragDropped = {
+	session: number,
+	x: number,
+	y: number,
+	/**  Dragged with the right button: ask the user for the action. */
+	menu: boolean,
+};
+
+/**  The modifier keys down during a drag. */
+export type DragKeys = {
+	ctrl: boolean,
+	shift: boolean,
+	alt: boolean,
+};
+
+/**  Sent to the window when the drag left it or was cancelled. */
+export type DragLeft = {
+	session: number,
+};
+
+/**
+ *  Sent to the window a drag of files is over when the cursor moved or a key changed. Answer with
+ *  `drop_target_update`. `x` and `y` are physical pixels of the page: divide by
+ *  `devicePixelRatio`.
+ */
+export type DragOver = {
+	/**  The drag: one that leaves the window and comes back is a new one. */
+	session: number,
+	/**  Counts the drag's events, for the answer. */
+	seq: number,
+	x: number,
+	y: number,
+	keys: DragKeys,
+	/**  How many files and folders are dragged. */
+	items: number,
+};
+
+/**
  *  Windows' drag threshold in CSS px: a press that moves farther than this with the button down
  *  is a drag, not a click.
  */
@@ -728,6 +786,54 @@ export type DriveList = {
  *  drive mapped or disconnected, a label or the free space.
  */
 export type DrivesChanged = DriveList;
+
+/**  What a drop does with the files. */
+export type DropAction = "copy" | "move" | 
+/**  Makes shortcuts (`.lnk`) to them. */
+"link";
+
+/**  What a drop on a target would do. */
+export type DropOffer = {
+	/**  With the keys down now; null: no drop here. */
+	action: DropAction | null,
+	/**  What the right button's menu can offer. */
+	copy: boolean,
+	move: boolean,
+};
+
+/**  What is under the cursor, as the page knows it: somewhere that is a folder. */
+export type DropPlace = 
+/**  The folder the open listing `listing` shows. */
+{ kind: "listing"; listing: number } | 
+/**  Subfolder `entry` of the open listing or search results `listing`. */
+{ kind: "entry"; listing: number; entry: number } | 
+/**  A folder the core named before: a tab's, a breadcrumb segment's. */
+{ kind: "folder"; folder: number } | 
+/**  A favorite, by its id. */
+{ kind: "favorite"; id: number } | 
+/**  A drive, by its letter ("E"). */
+{ kind: "drive"; letter: string } | 
+/**  One of the sidebar's standard places. */
+{ kind: "place"; place: PlaceName } | 
+/**  A network location of the sidebar, as `NetworkPlace::path` names it. */
+{ kind: "network"; path: string } | 
+/**  A recent folder of the sidebar, as `RecentFolder::path` names it. */
+{ kind: "recent"; path: string };
+
+/**  The target under the cursor, and what Windows says by the cursor while it is. */
+export type DropTarget = {
+	place: DropPlace,
+	/**  The folder's name, for the texts' `%1`. */
+	name: string,
+	texts: DropTexts,
+};
+
+/**  The text for each action, with `%1` for the target's name: "Move 5 items to %1". */
+export type DropTexts = {
+	copy: string,
+	move: string,
+	link: string,
+};
 
 /**  What the UI should warn about before ejecting a drive. */
 export type EjectCheck = {

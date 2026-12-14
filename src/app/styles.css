@@ -165,6 +165,19 @@
 }
 
 /*
+ * Where files dragged over Jerry would go (#59): a folder, a tab, a breadcrumb segment or a sidebar
+ * item in the selection's tint, a whole list only outlined. Unlayered, so it beats their own fills.
+ */
+[data-drop-over] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+[data-drop-over]:not([data-file-list]) {
+  background-color: var(--color-sel);
+}
+
+/*
  * WebView2 turns `app-region: drag` into a native caption: move, double-click to maximize,
  * Aero Snap, system menu. Interactive elements inside a drag region opt out with `no-drag`.
  */

@@ -14,6 +14,7 @@ use std::mem::ManuallyDrop;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
+use jerry_core::drop::DropAction;
 use jerry_core::path::plain_path;
 use jerry_core::{ErrorCode, JerryError};
 use windows::Win32::Foundation::{GlobalFree, HGLOBAL};
@@ -25,8 +26,9 @@ use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, Glo
 use windows::Win32::System::Ole::{CF_HDROP, ReleaseStgMedium};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, DROPFILES, DragQueryFileW, HDROP, ILCreateFromPathW, ILFree,
-    SHCreateDataObject, SHCreateShellItemArrayFromIDLists,
+    BHID_DataObject, CFSTR_DROPDESCRIPTION, DROPDESCRIPTION, DROPFILES, DROPIMAGE_COPY,
+    DROPIMAGE_INVALID, DROPIMAGE_LINK, DROPIMAGE_MOVE, DROPIMAGE_NONE, DragQueryFileW, HDROP,
+    ILCreateFromPathW, ILFree, SHCreateDataObject, SHCreateShellItemArrayFromIDLists,
 };
 use windows::core::PCWSTR;
 
@@ -135,6 +137,62 @@ pub(crate) fn set_dword(data: &IDataObject, name: PCWSTR, value: u32) -> Result<
     set_hglobal(data, format, &value.to_le_bytes())
 }
 
+/// The text Windows shows by the cursor while a drag is over a drop target: an icon and "Move to
+/// %1", with `insert` (the target's name) for `%1`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Description {
+    /// `None`: the "no drop" icon.
+    pub action: Option<DropAction>,
+    pub message: String,
+    pub insert: String,
+}
+
+/// Puts `description` into `data`, where the drag image's window reads it; `None` takes it out
+/// again. Some programs' data objects refuse it.
+pub(crate) fn set_description(
+    data: &IDataObject,
+    description: Option<&Description>,
+) -> Result<(), JerryError> {
+    let Some(format) = registered_format(CFSTR_DROPDESCRIPTION) else {
+        tracing::error!("RegisterClipboardFormatW failed");
+        return Err(JerryError::internal());
+    };
+    let mut raw = DROPDESCRIPTION {
+        r#type: DROPIMAGE_INVALID,
+        ..Default::default()
+    };
+    if let Some(description) = description {
+        raw.r#type = match description.action {
+            None => DROPIMAGE_NONE,
+            Some(DropAction::Copy) => DROPIMAGE_COPY,
+            Some(DropAction::Move) => DROPIMAGE_MOVE,
+            Some(DropAction::Link) => DROPIMAGE_LINK,
+        };
+        raw.szMessage = wide_text(&description.message);
+        raw.szInsert = wide_text(&description.insert);
+    }
+    // SAFETY: DROPDESCRIPTION is plain data without padding; we copy its bytes.
+    let bytes = unsafe {
+        std::slice::from_raw_parts((&raw const raw).cast::<u8>(), size_of::<DROPDESCRIPTION>())
+    };
+    set_hglobal(data, format, bytes)
+}
+
+/// `text` as a NUL-terminated `WCHAR[N]`, cut short where it is longer, never inside a character.
+fn wide_text<const N: usize>(text: &str) -> [u16; N] {
+    let mut wide = [0u16; N];
+    let mut at = 0;
+    for character in text.chars() {
+        let end = at + character.len_utf16();
+        if end >= N {
+            break;
+        }
+        character.encode_utf16(&mut wide[at..end]);
+        at = end;
+    }
+    wide
+}
+
 /// `bytes` in movable global memory, as the clipboard and data objects take it.
 pub(crate) fn global_copy(bytes: &[u8]) -> Result<HGLOBAL, JerryError> {
     // SAFETY: a plain allocation; freed below on failure, else owned by whoever takes it.
@@ -162,17 +220,17 @@ pub(crate) fn free(memory: HGLOBAL) {
 }
 
 /// An absolute item ID list we own, freed with `ILFree`.
-struct Pidl(*mut ITEMIDLIST);
+pub(crate) struct Pidl(*mut ITEMIDLIST);
 
 impl Pidl {
-    fn from_path(path: &Path) -> Option<Self> {
+    pub(crate) fn from_path(path: &Path) -> Option<Self> {
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         // SAFETY: `wide` is NUL-terminated and outlives the call.
         let pidl = unsafe { ILCreateFromPathW(PCWSTR(wide.as_ptr())) };
         (!pidl.is_null()).then_some(Self(pidl))
     }
 
-    fn as_ptr(&self) -> *const ITEMIDLIST {
+    pub(crate) fn as_ptr(&self) -> *const ITEMIDLIST {
         self.0
     }
 }
@@ -280,7 +338,7 @@ pub(crate) mod tests {
 
     /// A file whose full path is longer than MAX_PATH, written through `\\?\`. Returns the plain
     /// path (what `CF_HDROP` carries).
-    fn long_file(dir: &Path) -> PathBuf {
+    pub(crate) fn long_file(dir: &Path) -> PathBuf {
         let mut path = dir.to_path_buf();
         while path.as_os_str().len() < 280 {
             path.push("ძალიან გრძელი საქაღალდის სახელი");
@@ -394,6 +452,62 @@ pub(crate) mod tests {
         assert!(has(&formats, "Preferred DropEffect"), "{formats:?}");
         assert_eq!(hdrop_paths(&data).unwrap(), paths);
         assert_eq!(dword(&data, name), Some(2));
+    }
+
+    #[test]
+    fn the_drop_text_is_kept_and_taken_out_again() {
+        sta();
+        let (_dir, dir) = temp();
+        let data = super::files(&files(&dir, &["ნახაზი.dwg"])).unwrap();
+        let described = |data: &IDataObject| {
+            let format = registered_format(CFSTR_DROPDESCRIPTION).unwrap();
+            // SAFETY: a plain COM call; the medium is released below.
+            let mut medium = unsafe { data.GetData(&hglobal_format(format)) }.unwrap();
+            // SAFETY: TYMED_HGLOBAL was asked for, and the block holds a DROPDESCRIPTION.
+            let raw = unsafe {
+                let memory = medium.u.hGlobal;
+                let raw = GlobalLock(memory)
+                    .cast::<DROPDESCRIPTION>()
+                    .read_unaligned();
+                let _ = GlobalUnlock(memory);
+                ReleaseStgMedium(&mut medium);
+                raw
+            };
+            let text = |wide: &[u16]| {
+                let len = wide.iter().position(|&unit| unit == 0).unwrap();
+                String::from_utf16(&wide[..len]).unwrap()
+            };
+            let (message, insert) = (raw.szMessage, raw.szInsert);
+            (raw.r#type, text(&message), text(&insert))
+        };
+
+        let description = Description {
+            action: Some(DropAction::Move),
+            message: "Move 5 items to %1".into(),
+            insert: "ნახაზები".into(),
+        };
+        set_description(&data, Some(&description)).unwrap();
+        assert_eq!(
+            described(&data),
+            (
+                DROPIMAGE_MOVE,
+                "Move 5 items to %1".into(),
+                "ნახაზები".into()
+            )
+        );
+        set_description(&data, None).unwrap();
+        assert_eq!(
+            described(&data),
+            (DROPIMAGE_INVALID, String::new(), String::new())
+        );
+    }
+
+    #[test]
+    fn long_drop_texts_are_cut_between_characters() {
+        let wide: [u16; 8] = wide_text("აბგ");
+        assert_eq!(&wide[3..], [0; 5]);
+        let cut: [u16; 4] = wide_text("ab😀c");
+        assert_eq!(String::from_utf16(&cut).unwrap(), "ab\0\0");
     }
 
     #[test]

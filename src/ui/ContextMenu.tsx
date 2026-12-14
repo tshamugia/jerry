@@ -32,15 +32,18 @@ export function ContextMenu({
   children,
   menu,
   label,
+  onOpenChange,
 }: {
   children: ReactNode;
   menu: ReactNode;
   /** The menu's name for screen readers. */
   label: string;
+  /** As it opens and closes; a picked item's `onSelect` runs before it closes. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const pending = useRef<() => void>(undefined);
   return (
-    <Radix.Root>
+    <Radix.Root onOpenChange={onOpenChange}>
       <Radix.Trigger asChild>{children}</Radix.Trigger>
       <Radix.Portal>
         <Radix.Content
