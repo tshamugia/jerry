@@ -179,6 +179,7 @@ describe("the shortcut table", () => {
         title: "Files",
         rows: [
           { id: "newFolder", title: "New folder", keys: ["Ctrl+Shift+N"] },
+          { id: "newFile", title: "New file…", keys: ["Ctrl+Alt+N"] },
           { id: "rename", title: "Rename", keys: ["F2"] },
           { id: "duplicate", title: "Duplicate", keys: ["Ctrl+D"] },
           { id: "recycle", title: "Move to Recycle Bin", keys: ["Del"] },
@@ -228,14 +229,14 @@ describe("the shortcut table", () => {
   });
 
   it("shows a new command by itself, from its one entry", () => {
-    const newFile: Command = {
-      id: "newFile",
-      group: "files",
-      keys: ["Ctrl+Alt+N"],
-      context: "list",
+    const comparePanes: Command = {
+      id: "comparePanes",
+      group: "panes",
+      keys: ["Ctrl+F9"],
+      context: "global",
       run: () => {},
     };
-    const commands = [...COMMANDS.filter((command) => command.id !== "newFile"), newFile];
+    const commands = [...COMMANDS.filter((command) => command.id !== "comparePanes"), comparePanes];
     const table = shortcutTable(buildKeymap(commands), commands);
     expect(table.map((group) => group.group)).toEqual([
       "navigation",
@@ -249,16 +250,14 @@ describe("the shortcut table", () => {
       "search",
       "other",
     ]);
-    expect(table[5]?.rows.map((row) => row.id)).toEqual([
-      "newFolder",
-      "rename",
-      "duplicate",
-      "recycle",
-      "deletePermanently",
-      "properties",
-      "copyPath",
-      "copyName",
-      "newFile",
+    expect(table[2]?.rows.map((row) => row.id)).toEqual([
+      "dualPane",
+      "switchPane",
+      "copyToOtherPane",
+      "moveToOtherPane",
+      "copyTo",
+      "moveTo",
+      "comparePanes",
     ]);
   });
 
@@ -342,6 +341,7 @@ describe("the shortcut table", () => {
         title: "Files",
         rows: [
           { id: "newFolder", title: "New folder", keys: ["Ctrl+Shift+N"] },
+          { id: "newFile", title: "New file…", keys: ["Ctrl+Alt+N"] },
           { id: "rename", title: "Rename", keys: ["F2"] },
           { id: "duplicate", title: "Duplicate", keys: ["Ctrl+D"] },
           { id: "recycle", title: "Move to Recycle Bin", keys: ["Del"] },

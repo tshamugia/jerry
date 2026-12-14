@@ -58,6 +58,9 @@ describe("keyTarget", () => {
     expect(keyTarget(element('<input data-target type="checkbox">')).focus).toBe("button");
     expect(keyTarget(element("<button data-target>Go</button>")).focus).toBe("button");
     expect(keyTarget(element('<div role="tab" data-target></div>')).focus).toBe("button");
+    // Space plays and pauses them, so it isn't the list's.
+    expect(keyTarget(element("<video data-target></video>")).focus).toBe("button");
+    expect(keyTarget(element("<audio data-target></audio>")).focus).toBe("button");
     expect(keyTarget(element('<div data-target tabindex="0"></div>'))).toEqual({
       scope: "window",
       focus: "other",

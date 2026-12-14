@@ -9,6 +9,7 @@ import { PaneList } from "../features/file-list/PaneList";
 import { OpenManyDialog } from "../features/navigation/OpenManyDialog";
 import { ShellDialog } from "../features/navigation/ShellDialog";
 import { PropertiesDialog } from "../features/properties/PropertiesDialog";
+import { NewFileDialog } from "../features/rename/NewFileDialog";
 import { RenameDialogs } from "../features/rename/RenameDialogs";
 import { SearchDialog } from "../features/search/SearchDialog";
 import { SelectByPattern } from "../features/selection/SelectByPattern";
@@ -63,6 +64,7 @@ export function App() {
       <PropertiesDialog />
       <ConflictDialog />
       <RenameDialogs />
+      <NewFileDialog />
       <DropMenu />
       <Toasts>
         <UnfinishedNotice />

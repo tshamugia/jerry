@@ -1,3 +1,7 @@
 # One pnpm workspace: the UI lives at the root. The Rust crates are a Cargo workspace (Cargo.toml).
 packages:
   - "."
+
+# pdf.js draws on a <canvas> of its own in Node only; Jerry runs it in WebView2.
+ignoredOptionalDependencies:
+  - "@napi-rs/canvas"

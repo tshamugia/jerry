@@ -385,7 +385,14 @@ export const COMMANDS: readonly Command[] = [
     enabled: canCreateFolder,
     run: () => void newFolder(),
   },
-  { id: "newFile", group: "files", keys: ["Ctrl+Alt+N"], context: "list" },
+  {
+    id: "newFile",
+    group: "files",
+    keys: ["Ctrl+Alt+N"],
+    context: "list",
+    enabled: canCreateFolder,
+    run: () => openOverlay("newFile"),
+  },
   {
     id: "rename",
     group: "files",

@@ -1,4 +1,4 @@
-/** New folder (Ctrl+Shift+N) and inline rename (F2). English only (PRD). */
+/** New folder (Ctrl+Shift+N), new file (Ctrl+Alt+N) and inline rename (F2). English only (PRD). */
 
 /** Forbidden characters as the hint lists them. */
 const FORBIDDEN_LIST = '\\ / : * ? " < > |';
@@ -35,6 +35,28 @@ export const renameStrings = {
     change: "Change",
     cancel: "Keep editing",
     close: "Esc",
+  },
+  /** Ctrl+Alt+N: the new file's name and type. */
+  newFile: {
+    title: "New file",
+    /** The name until the user types one. */
+    name: "New file",
+    field: "File name",
+    types: {
+      label: "Type",
+      txt: "Text (.txt)",
+      md: "Markdown (.md)",
+      docx: "Word (.docx)",
+      xlsx: "Excel (.xlsx)",
+    },
+    /** Before Enter: the file it makes. */
+    creates: (name: string) => `Enter creates “${name}”.`,
+    anyType: "For any other type, type its extension in the name, such as plan.csv.",
+    create: "Create",
+    cancel: "Cancel",
+    close: "Esc",
+    /** Under the core's reason. */
+    tryAgain: "Enter tries again.",
   },
   /** Ctrl+Shift+N failed: no field to show the reason in. */
   createFailed: {

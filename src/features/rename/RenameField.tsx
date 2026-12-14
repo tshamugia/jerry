@@ -9,7 +9,7 @@ import {
 } from "react";
 import { RENAME_SCOPE } from "../../commands/dispatch";
 import { errorText, strings } from "../../strings";
-import type { NameProblem } from "./name";
+import { problemText } from "./name";
 import { leaveRename, setRenameText, useRename } from "./rename";
 
 const t = strings.rename;
@@ -83,23 +83,6 @@ export function RenameField({ folder }: { folder: boolean }) {
       )}
     </span>
   );
-}
-
-function problemText(problem: NameProblem): string {
-  switch (problem.kind) {
-    case "empty":
-      return t.problems.empty;
-    case "character":
-      return t.problems.character(problem.character);
-    case "trailing":
-      return t.problems.trailing;
-    case "reserved":
-      return t.problems.reserved(problem.device);
-    case "tooLong":
-      return t.problems.tooLong;
-    case "taken":
-      return t.problems.taken(problem.name);
-  }
 }
 
 /** Hint height the list must have room for under the field, in CSS px, before it goes above. */

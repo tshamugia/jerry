@@ -30,6 +30,7 @@
   --jerry-flyout: #ffffff;        /* toast, palette, menus */
   --jerry-flyout-border: #dcdcdc;
   --jerry-preview-well: #f0f1f3;
+  --jerry-paper: #ffffff;         /* a document's page in the preview, both themes */
   --jerry-kbd: #f5f5f5;
   --jerry-scrim: rgb(0 0 0 / 0.28);
   --jerry-tab-sep: #cdd0d4;
@@ -80,6 +81,7 @@
   /* Elevation */
   --jerry-shadow: 0 8px 24px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
   --jerry-shadow-lg: 0 24px 48px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.08);
+  --jerry-shadow-paper: 0 1px 3px rgb(0 0 0 / 0.18); /* under a document's page */
 
   /* Type */
   --jerry-font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;

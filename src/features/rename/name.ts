@@ -9,6 +9,10 @@
  * without an extension; at most 255 UTF-16 units.
  */
 
+import { strings } from "../../strings";
+
+const t = strings.rename;
+
 /** The longest name NTFS takes, in UTF-16 units (a string's `length`). */
 export const MAX_NAME_UNITS = 255;
 
@@ -27,6 +31,24 @@ export type NameProblem =
   | { kind: "reserved"; device: string }
   | { kind: "tooLong" }
   | { kind: "taken"; name: string };
+
+/** The problem as the user reads it. */
+export function problemText(problem: NameProblem): string {
+  switch (problem.kind) {
+    case "empty":
+      return t.problems.empty;
+    case "character":
+      return t.problems.character(problem.character);
+    case "trailing":
+      return t.problems.trailing;
+    case "reserved":
+      return t.problems.reserved(problem.device);
+    case "tooLong":
+      return t.problems.tooLong;
+    case "taken":
+      return t.problems.taken(problem.name);
+  }
+}
 
 /** The first naming rule `name` breaks, if any. */
 export function checkName(name: string): NameProblem | undefined {

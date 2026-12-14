@@ -5,20 +5,23 @@
 //! The OLE work is `jerry_win::clipboard`'s, on the main thread (`jobs::on_main`, ADR-0002).
 //! Paste reads the clipboard there and hands the files to Jerry's transfer queue (#54), as a copy
 //! or, after a cut, a move: its conflicts, progress and summary are the queue's, as for F5.
+//! Without files there, Paste as (#55) saves the clipboard's image or text as a new file.
 //! `clipboard:changed` goes to every window on every clipboard change: Jerry's cut shows dimmed
 //! while the clipboard holds it (`clipboard_cut_entries`).
 
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use jerry_core::create::create_file_with;
 use jerry_core::delete::takes_system_folder;
 use jerry_core::path::{long_path, plain_path};
 use jerry_core::transfer::{Job, Kind};
 use jerry_core::{ErrorCode, JerryError};
 use jerry_win::clipboard::{self, Op};
+use jerry_win::paste_as::{self, Content};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
@@ -37,6 +40,22 @@ const DIRECTORY: u32 = 0x10;
 pub struct ClipboardChanged {
     /// Jerry's cut is on the clipboard: its rows show dimmed (`clipboard_cut_entries`).
     pub cut: bool,
+}
+
+/// What Paste finds on the clipboard: files to copy or move, or what it saves as a new file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ClipboardContent {
+    Files,
+    Text,
+    Image,
+}
+
+/// The names Paste as suggests, by what it saves: the UI's, with their extensions.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+pub struct PasteNames {
+    pub text: String,
+    pub image: String,
 }
 
 /// What Copy path and Copy name put on the clipboard.
@@ -86,9 +105,9 @@ pub async fn clipboard_copy(
 /// that is a file pastes into the listing's folder), and returns the job's id. The transfer queue
 /// does the rest: a name that is taken is a conflict the user answers, never replaced unasked.
 /// Once a cut's move is queued, the clipboard is emptied as Explorer does after pasting a cut, so
-/// a second Paste doesn't move the same files again. Nothing on the clipboard but text or an image:
-/// nothing happens (null). A cut that would move a system folder fails with `AccessDenied` (data
-/// safety rule 6).
+/// a second Paste doesn't move the same files again. Without files on the clipboard nothing happens
+/// (null), and the UI goes on with `paste_as_file`. A cut that would move a system folder fails with
+/// `AccessDenied` (data safety rule 6).
 #[tauri::command]
 #[specta::specta]
 pub async fn clipboard_paste(
@@ -117,6 +136,41 @@ pub async fn clipboard_paste(
         .await?;
     }
     Ok(Some(id))
+}
+
+/// Paste as (#55): saves the image on the clipboard as a `.png`, or its text as a `.txt` (UTF-8), a
+/// new file named as `names` suggests in the folder of listing `listing`, or in its subfolder
+/// `into` as `clipboard_paste` takes it. A name that is taken gets a number. With text and an image
+/// there it is the text, unless that is blank. Returns the name the file got; null when the
+/// clipboard holds neither, and nothing happens.
+#[tauri::command]
+#[specta::specta]
+pub async fn paste_as_file(
+    app: AppHandle,
+    listing: u32,
+    into: Option<u32>,
+    names: PasteNames,
+) -> Result<Option<String>, JerryError> {
+    let destination = destination(&app.state::<Listings>(), listing, into)?;
+    let Some(content) = jobs::on_main("clipboard read", paste_as::read).await? else {
+        tracing::debug!("no text or image on the clipboard to paste");
+        return Ok(None);
+    };
+    jobs::background("paste as file", move || {
+        save(content, &destination, &names).map(Some)
+    })
+    .await
+}
+
+/// Saves `content` in `folder` under the name `names` has for it; the name it got.
+fn save(content: Content, folder: &Path, names: &PasteNames) -> Result<String, JerryError> {
+    let (name, bytes) = match content {
+        Content::Text(text) => (&names.text, text.into_bytes()),
+        Content::Image(image) => (&names.image, image.into_png()?),
+    };
+    let created = create_file_with(folder, name, &bytes)?;
+    tracing::info!(bytes = bytes.len(), "clipboard saved as a file");
+    Ok(created)
 }
 
 /// The job that pastes `paths` (the clipboard's, as written there) into `destination`: a move
@@ -187,12 +241,16 @@ pub async fn clipboard_cut_entries(app: AppHandle, listing: u32) -> Result<Vec<u
     .await
 }
 
-/// Whether the clipboard holds files to paste, whoever put them there: the context menu grays out
-/// Paste without them, as Explorer does.
+/// What Paste would find on the clipboard, whoever put it there: the context menu's Paste says what
+/// it makes of it, and is grayed out on null.
 #[tauri::command]
 #[specta::specta]
-pub async fn clipboard_has_files() -> bool {
-    clipboard::has_files()
+pub async fn clipboard_content() -> Option<ClipboardContent> {
+    clipboard::kind().map(|kind| match kind {
+        clipboard::Kind::Files => ClipboardContent::Files,
+        clipboard::Kind::Text => ClipboardContent::Text,
+        clipboard::Kind::Image => ClipboardContent::Image,
+    })
 }
 
 /// At exit, on the main thread: Jerry's files stay on the clipboard once it is gone.
@@ -271,9 +329,34 @@ fn refuse_system_folders(sources: &[PathBuf]) -> Result<(), JerryError> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
+
+    #[test]
+    fn paste_as_saves_text_and_images_under_the_suggested_names() {
+        let dir = tempfile::tempdir().expect("temp folder");
+        let names = PasteNames {
+            text: "ჩასმული ტექსტი.txt".to_owned(),
+            image: "სურათი.png".to_owned(),
+        };
+        let text = || Content::Text("ხარჯთაღრიცხვა\r\n№ 1".to_owned());
+        assert_eq!(
+            save(text(), dir.path(), &names).as_deref(),
+            Ok("ჩასმული ტექსტი.txt")
+        );
+        assert_eq!(
+            save(text(), dir.path(), &names).as_deref(),
+            Ok("ჩასმული ტექსტი (2).txt")
+        );
+        let written = std::fs::read(dir.path().join("ჩასმული ტექსტი (2).txt")).expect("read");
+        assert_eq!(written, "ხარჯთაღრიცხვა\r\n№ 1".as_bytes());
+
+        let png = Content::Image(paste_as::Image::Png(b"png".to_vec()));
+        assert_eq!(save(png, dir.path(), &names).as_deref(), Ok("სურათი.png"));
+        assert_eq!(
+            std::fs::read(dir.path().join("სურათი.png")).expect("read"),
+            b"png"
+        );
+    }
 
     #[test]
     fn copy_path_and_name_give_one_line_per_item() {

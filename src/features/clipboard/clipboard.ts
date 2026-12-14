@@ -1,18 +1,31 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { type CopyText, commands, events, type JerryError, subscribe } from "../../ipc";
+import {
+  type ClipboardContent,
+  type CopyText,
+  commands,
+  events,
+  type JerryError,
+  subscribe,
+} from "../../ipc";
 import type { Folder } from "../../stores/folder";
+import { showToast } from "../../stores/toasts";
+import { strings } from "../../strings";
 import { chosenItems } from "../navigation/open";
+import { beginRename, whenCreated } from "../rename/rename";
 import { activeFolder, shownRows } from "../selection/commands";
 
 /**
  * The clipboard (PRD «კოპირება, გადატანა და ტრანსფერების რიგი» → «Clipboard»), compatible with
  * Explorer both ways. Ctrl+C and Ctrl+X put the chosen rows (the selected ones the list shows, or
  * else the focused one) on the clipboard as Explorer does; Ctrl+V pastes whatever files are there
- * into the active pane's folder; Ctrl+Shift+C and Ctrl+Alt+C copy their paths or names as text,
- * one per line. The core does the work (`clipboard_*`); a cut's rows show dimmed until the
- * clipboard holds anything else (`clipboard:changed`).
+ * into the active pane's folder, or saves an image or text there as a new file; Ctrl+Shift+C and
+ * Ctrl+Alt+C copy their paths or names as text, one per line. The core does the work
+ * (`clipboard_*`); a cut's rows show dimmed until the clipboard holds anything else
+ * (`clipboard:changed`).
  */
+
+const t = strings.clipboard;
 
 /** Which clipboard command, for the failure dialog's title. */
 export type ClipboardAction = "copy" | "cut" | "paste" | "copyPath" | "copyName";
@@ -86,36 +99,72 @@ export async function copyEntries(cut: boolean): Promise<void> {
 /**
  * Ctrl+V: the files on the clipboard go into the active pane's folder, or into its subfolder
  * `into` (a folder's context menu), copied, or moved after a cut: a job in Jerry's transfer queue,
- * with its conflicts, progress and summary (#54). The list shows them as they arrive. Text or an
- * image on the clipboard does nothing (Paste as comes later).
+ * with its conflicts, progress and summary (#54). The list shows them as they arrive. Without files
+ * there it goes on with Paste as.
  */
 export async function pasteEntries(into: number | null = null): Promise<void> {
-  const listing = activeFolder()?.store.getState().listing;
-  if (listing === undefined) {
+  const folder = activeFolder();
+  const listing = folder?.store.getState().listing;
+  if (!folder || listing === undefined) {
     return;
   }
   const result = await commands.clipboardPaste(listing, into);
-  if (result.status === "error") {
-    fail("paste", result.error, () => void pasteEntries(into));
+  const error =
+    result.status === "error"
+      ? result.error
+      : result.data === null
+        ? await pasteAsFile(folder, listing, into)
+        : undefined;
+  if (error) {
+    fail("paste", error, () => void pasteEntries(into));
   }
 }
 
 /**
- * Whether the clipboard holds files to paste, asked when the component mounts (a menu opening):
- * undefined until the core answers. Paste stays grayed out without them, as in Explorer.
+ * Paste as (#55): the image or text on the clipboard becomes a new `.png` or `.txt` in the folder,
+ * with a suggested name, open for editing as a new folder's is. In a subfolder (`into`), which the
+ * list doesn't show, a toast says what was made. Returns why it couldn't.
  */
-export function useClipboardHasFiles(): boolean | undefined {
-  const [files, setFiles] = useState<boolean>();
+async function pasteAsFile(
+  folder: Folder,
+  listing: number,
+  into: number | null,
+): Promise<JerryError | undefined> {
+  const { entries } = folder.store.getState();
+  const from = entries.count;
+  const result = await commands.pasteAsFile(listing, into, t.names);
+  if (result.status === "error") {
+    return result.error;
+  }
+  const name = result.data;
+  if (name === null) {
+    return undefined;
+  }
+  if (into !== null && entries.isFolder(into)) {
+    const detail = t.savedIn.detail(entries.names[into] ?? "");
+    showToast({ tone: "success", title: t.savedIn.title(name), detail });
+  } else {
+    whenCreated(folder, listing, from, name, (id) => beginRename(folder, id));
+  }
+  return undefined;
+}
+
+/**
+ * What Paste would find on the clipboard, asked when the component mounts (a menu opening): null
+ * until the core answers, and when there is nothing to paste. Paste stays grayed out then.
+ */
+export function useClipboardContent(): ClipboardContent | null {
+  const [content, setContent] = useState<ClipboardContent | null>(null);
   useEffect(() => {
     let current = true;
-    void commands.clipboardHasFiles().then((answer) => {
-      if (current) setFiles(answer);
+    void commands.clipboardContent().then((answer) => {
+      if (current) setContent(answer);
     });
     return () => {
       current = false;
     };
   }, []);
-  return files;
+  return content;
 }
 
 /** Ctrl+Shift+C (`path`) or Ctrl+Alt+C (`name`). */

@@ -17,7 +17,7 @@ const TEXT_INPUTS = new Set(["text", "search", "url", "email", "password", "numb
 
 const BUTTONS =
   'button, a[href], summary, [role="button"], [role="link"], [role="tab"], [role="checkbox"], ' +
-  '[role="radio"], [role="switch"], [role="menuitem"], input[type="checkbox"], ' +
+  '[role="radio"], [role="switch"], [role="menuitem"], audio, video, input[type="checkbox"], ' +
   'input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"]';
 
 /** Where a key press at `element` lands: its innermost scope and what kind of control has it. */

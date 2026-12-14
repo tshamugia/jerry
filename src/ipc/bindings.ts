@@ -110,9 +110,9 @@ export const commands = {
 	 *  that is a file pastes into the listing's folder), and returns the job's id. The transfer queue
 	 *  does the rest: a name that is taken is a conflict the user answers, never replaced unasked.
 	 *  Once a cut's move is queued, the clipboard is emptied as Explorer does after pasting a cut, so
-	 *  a second Paste doesn't move the same files again. Nothing on the clipboard but text or an image:
-	 *  nothing happens (null). A cut that would move a system folder fails with `AccessDenied` (data
-	 *  safety rule 6).
+	 *  a second Paste doesn't move the same files again. Without files on the clipboard nothing happens
+	 *  (null), and the UI goes on with `paste_as_file`. A cut that would move a system folder fails with
+	 *  `AccessDenied` (data safety rule 6).
 	 */
 	clipboardPaste: (listing: number, into: number | null) => typedError<number | null, JerryError>(__TAURI_INVOKE("clipboard_paste", { listing, into })),
 	/**
@@ -127,10 +127,18 @@ export const commands = {
 	 */
 	clipboardCutEntries: (listing: number) => typedError<number[], JerryError>(__TAURI_INVOKE("clipboard_cut_entries", { listing })),
 	/**
-	 *  Whether the clipboard holds files to paste, whoever put them there: the context menu grays out
-	 *  Paste without them, as Explorer does.
+	 *  What Paste would find on the clipboard, whoever put it there: the context menu's Paste says what
+	 *  it makes of it, and is grayed out on null.
 	 */
-	clipboardHasFiles: () => __TAURI_INVOKE<boolean>("clipboard_has_files"),
+	clipboardContent: () => __TAURI_INVOKE<ClipboardContent | null>("clipboard_content"),
+	/**
+	 *  Paste as (#55): saves the image on the clipboard as a `.png`, or its text as a `.txt` (UTF-8), a
+	 *  new file named as `names` suggests in the folder of listing `listing`, or in its subfolder
+	 *  `into` as `clipboard_paste` takes it. A name that is taken gets a number. With text and an image
+	 *  there it is the text, unless that is blank. Returns the name the file got; null when the
+	 *  clipboard holds neither, and nothing happens.
+	 */
+	pasteAsFile: (listing: number, into: number | null, names: PasteNames) => typedError<string | null, JerryError>(__TAURI_INVOKE("paste_as_file", { listing, into, names })),
 	/**  Windows' drag threshold (`SM_CXDRAG`, `SM_CYDRAG`), in CSS px. */
 	dragThreshold: () => __TAURI_INVOKE<DragThreshold>("drag_threshold"),
 	/**
@@ -190,6 +198,13 @@ export const commands = {
 	 *  (`AccessDenied`, `NotFound` for a folder that is gone).
 	 */
 	createFolder: (listing: number, name: string) => typedError<string, JerryError>(__TAURI_INVOKE("create_folder", { listing, name })),
+	/**
+	 *  Makes a file named `name` in the folder of listing `listing`: an empty document Word or Excel
+	 *  opens for `.docx` and `.xlsx`, an empty file for any other extension. A name that is taken gets a
+	 *  number, `name (2).ext`; nothing is ever replaced. Returns the name it got, and fails as
+	 *  `create_folder` does.
+	 */
+	createFile: (listing: number, name: string) => typedError<string, JerryError>(__TAURI_INVOKE("create_file", { listing, name })),
 	/**
 	 *  Renames entry `entry` of listing `listing` to `name`, in the same folder. A change of case
 	 *  only works too. Fails with `InvalidName` for a name Windows doesn't allow (no path) or another
@@ -555,6 +570,9 @@ export type ClipboardChanged = {
 	/**  Jerry's cut is on the clipboard: its rows show dimmed (`clipboard_cut_entries`). */
 	cut: boolean,
 };
+
+/**  What Paste finds on the clipboard: files to copy or move, or what it saves as a new file. */
+export type ClipboardContent = "files" | "text" | "image";
 
 /**
  *  The Details view's columns, as the UI's `ColumnLayout` (`src/stores/columns.ts`): their order,
@@ -1121,6 +1139,12 @@ export type PaneSave = {
 
 /**  One of a window's two panes. */
 export type PaneSide = "left" | "right";
+
+/**  The names Paste as suggests, by what it saves: the UI's, with their extensions. */
+export type PasteNames = {
+	text: string,
+	image: string,
+};
 
 /**  The standard places, as `icon://` names them. */
 export type PlaceName = "desktop" | "downloads" | "documents" | "pictures" | "onedrive";

@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { useCommandKeys } from "../../commands/dispatch";
-import type { JerryError } from "../../ipc";
+import type { ClipboardContent, JerryError } from "../../ipc";
 import {
   batchMessage,
   type Call,
@@ -9,6 +9,7 @@ import {
   fakeListings,
   orderMessage,
 } from "../../ipc/listing.testing";
+import { useOverlay } from "../../stores/overlay";
 import { useSettings } from "../../stores/settings";
 import { defaultSettings } from "../../stores/settings.testing";
 import { resetTabs } from "../../stores/tabs";
@@ -39,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   cancelRename();
   resetTabs();
+  useOverlay.setState({ overlay: undefined });
   useSettings.setState({ settings: undefined });
   useWindow.setState({ activePane: "left" });
   useDeleteDialog.setState({ dialog: undefined });
@@ -58,13 +60,13 @@ function Window() {
 
 /**
  * The left pane shows Plot (0, a folder), ნახაზი.dwg (1) and b.txt (2). The fake core says the
- * clipboard holds files when `files`, and answers other commands with `answer`.
+ * clipboard holds `clipboard`, and answers other commands with `answer`.
  */
 async function shown({
-  files = true,
+  clipboard = "files",
   answer = () => null,
 }: {
-  files?: boolean;
+  clipboard?: ClipboardContent | null;
   answer?: (cmd: string, args: Record<string, unknown>) => unknown;
 } = {}) {
   useSettings.setState({ settings: defaultSettings });
@@ -79,7 +81,7 @@ async function shown({
       doneMessage(3, 1, 1),
     ],
     other: (cmd, args) => {
-      if (cmd === "clipboard_has_files") return files;
+      if (cmd === "clipboard_content") return clipboard;
       if (cmd === "delete_check") return { system: false };
       // The permanent delete's question counts what goes.
       if (cmd === "delete_measure") return { files: 1, folders: 0, bytes: 10 };
@@ -183,7 +185,7 @@ test("a folder's menu opens it in a new tab and adds it to the favorites", async
   await waitFor(() => expect(sent(calls, "open_terminal")).toEqual([{ listing: 1, entry: 0 }]));
 });
 
-test("Paste on a folder pastes into it, and is grayed out without files to paste", async () => {
+test("Paste on a folder pastes into it", async () => {
   const { calls } = await shown();
   const menu = await rightClick(within(row("Plot")).getByText("Plot"));
   const paste = await within(menu).findByRole("menuitem", { name: /Paste/ });
@@ -192,10 +194,30 @@ test("Paste on a folder pastes into it, and is grayed out without files to paste
   await waitFor(() => expect(sent(calls, "clipboard_paste")).toEqual([{ listing: 1, into: 0 }]));
 });
 
-test("without files on the clipboard Paste stays grayed out", async () => {
-  await shown({ files: false });
-  const menu = await rightClick(emptySpace());
+test("Paste says what it makes of an image or text, and stays grayed out without either", async () => {
+  const { calls } = await shown({ clipboard: "image" });
+  let menu = await rightClick(emptySpace());
+  await waitFor(() => expect(items(menu)).toContain("Paste as .png Ctrl+V"));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Paste as .png" }));
+  await waitFor(() => expect(sent(calls, "paste_as_file")).toHaveLength(1));
+  cleanup();
+
+  await shown({ clipboard: "text" });
+  menu = await rightClick(emptySpace());
+  await waitFor(() => expect(items(menu)).toContain("Paste as .txt Ctrl+V"));
+  cleanup();
+
+  await shown({ clipboard: null });
+  menu = await rightClick(emptySpace());
   await waitFor(() => expect(items(menu)).toContain("Paste Ctrl+V (off)"));
+});
+
+test("New file… opens its window, and the list has the focus for after it", async () => {
+  await shown();
+  const menu = await rightClick(emptySpace());
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "New file…" }));
+  await waitFor(() => expect(useOverlay.getState().overlay).toBe("newFile"));
+  expect(document.activeElement).toBe(screen.getByRole("grid"));
 });
 
 test("the menu acts on the selected items: copy, Show in Explorer", async () => {
@@ -253,6 +275,7 @@ test("empty space has the folder's menu, and the selection is cleared", async ()
   await waitFor(() => expect(items(menu)).toContain("Paste Ctrl+V"));
   expect(items(menu)).toEqual([
     "New folder Ctrl+Shift+N",
+    "New file… Ctrl+Alt+N",
     "—",
     "Paste Ctrl+V",
     "—",

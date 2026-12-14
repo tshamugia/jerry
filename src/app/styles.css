@@ -21,6 +21,7 @@
   --color-flyout: var(--jerry-flyout);
   --color-flyout-border: var(--jerry-flyout-border);
   --color-preview-well: var(--jerry-preview-well);
+  --color-paper: var(--jerry-paper);
   --color-kbd: var(--jerry-kbd);
   --color-scrim: var(--jerry-scrim);
   --color-tab-sep: var(--jerry-tab-sep);
@@ -83,6 +84,7 @@
   --shadow-*: initial;
   --shadow-flyout: var(--jerry-shadow);
   --shadow-dialog: var(--jerry-shadow-lg);
+  --shadow-paper: var(--jerry-shadow-paper);
 
   /* Fixed layout sizes and density-dependent row heights (h-titlebar, w-sidebar, h-row, ...). */
   --spacing-titlebar: var(--jerry-titlebar-h);
@@ -96,6 +98,8 @@
   /* The preview panel's well (where the file shows) and its metadata's label column. */
   --spacing-preview-well: 196px;
   --spacing-preview-label: 84px;
+  /* The viewers' buttons under the well: the PDF pager, an image's zoom. */
+  --spacing-viewer-btn: 26px;
   --spacing-toolbar-btn: var(--jerry-toolbar-btn);
   --spacing-address: var(--jerry-address-h);
   --spacing-filter: var(--jerry-filter-h);

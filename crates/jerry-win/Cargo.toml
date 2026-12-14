@@ -56,6 +56,8 @@ tempfile = { workspace = true }
 windows = { workspace = true, features = [
     "Win32_Storage_CloudFilters",
     "Win32_System_CorrelationVector",
+    # A window station of the test's own, with a clipboard that isn't the user's.
+    "Win32_System_StationsAndDesktops",
 ] }
 
 [lints]

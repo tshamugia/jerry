@@ -111,7 +111,7 @@ fn write_image(
 }
 
 /// A PNG's size and pixels (BGRA, straight).
-fn decode(png: &[u8]) -> (u32, u32, Vec<u8>) {
+pub(crate) fn decode(png: &[u8]) -> (u32, u32, Vec<u8>) {
     let factory = factory();
     // SAFETY: a decoder over a memory stream holding `png`, read into a buffer of its size.
     unsafe {

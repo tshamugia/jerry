@@ -1,6 +1,7 @@
 import type { PreviewProperties } from "../../ipc";
 import { sizeText, strings } from "../../strings";
 import { dateText, typeName } from "../file-list/format";
+import type { FileDetails } from "./viewers/viewers";
 
 const t = strings.preview;
 
@@ -21,6 +22,40 @@ export interface PreviewEntry {
 export interface MetadataRow {
   label: string;
   value: string;
+}
+
+const NO_PROPERTIES: PreviewProperties = {
+  typeText: null,
+  width: null,
+  height: null,
+  pages: null,
+  title: null,
+  authors: [],
+  tags: [],
+};
+
+/**
+ * The Shell properties, with what the viewer found in the file itself where the Shell has
+ * nothing: Windows reads a PDF's page count, title and author only with a PDF program's property
+ * handler installed.
+ */
+export function withDetails(
+  shell: PreviewProperties | undefined,
+  found: FileDetails | undefined,
+): PreviewProperties | undefined {
+  if (!found) {
+    return shell;
+  }
+  const known = shell ?? NO_PROPERTIES;
+  const sized = known.width !== null && known.height !== null;
+  return {
+    ...known,
+    width: sized ? known.width : (found.width ?? null),
+    height: sized ? known.height : (found.height ?? null),
+    pages: known.pages ?? found.pages ?? null,
+    title: known.title ?? found.title ?? null,
+    authors: known.authors.length > 0 || !found.author ? known.authors : [found.author],
+  };
 }
 
 /**
