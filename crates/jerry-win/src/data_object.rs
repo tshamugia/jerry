@@ -221,7 +221,7 @@ fn set_hglobal(data: &IDataObject, format: u16, bytes: &[u8]) -> Result<(), Jerr
     Ok(result?)
 }
 
-fn registered_format(name: PCWSTR) -> Option<u16> {
+pub(crate) fn registered_format(name: PCWSTR) -> Option<u16> {
     // SAFETY: `name` is a static NUL-terminated string.
     u16::try_from(unsafe { RegisterClipboardFormatW(name) })
         .ok()
