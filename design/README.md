@@ -66,6 +66,7 @@ Overlays:
 | Selected, active pane | `sel` (accent mixed 14 % into white; 20 % into #1C1C1C in dark) |
 | Selected, inactive pane | `selInactive` (neutral gray) |
 | Keyboard focus | 2 px `focus` outline, offset −2 px (black in light, white in dark) |
+| Drop target (files dragged over it) | 2 px `focus` outline, offset −2 px, and `sel` fill; a whole list only gets the outline. Nothing lights up where a drop isn't allowed |
 | Disabled button | icon in `disabled` |
 | Hidden/system files | shown dimmed when "Show hidden" is on |
 | OneDrive status (right after the name) | cloud outline = online-only · green check outline = on this device · solid green check = always keep · accent sync arrows = sync pending |

@@ -12,7 +12,7 @@ Tech PRD-ში Jerry-ის `IDropTarget` WebView2-ის ფანჯარა
 - `IDropTarget` გამჭვირვალე owned popup-ზეა (layered, alpha 1/255, არ აქტიურდება), რომელიც გვერდის თავზე მხოლოდ drag-ის დროს ჩნდება.
 - ტაიმერი (50 ms, დაჭერილი ღილაკისას 16 ms) მას აჩენს, როცა Jerry-ს გარეთ დაჭერილი ღილაკით კურსორი Jerry-ზეა ან Jerry-ის საკუთარი drag მიდის.
 - `dragDropEnabled: false`; WebView2-ის `AllowExternalDrop` ითიშება, რომ გვერდმა ფაილი არ გახსნას.
-- სამიზნეს UI პოულობს: Rust აგზავნის `dnd:over {seq, x, y, keys}`-ს, UI `elementFromPoint`-ით პოულობს საქაღალდეს, ტაბს, breadcrumb-ს ან sidebar-ს და `dnd_answer`-ით აბრუნებს.
+- სამიზნეს UI პოულობს: Rust აგზავნის `dnd:over {seq, x, y, keys}`-ს, UI `elementFromPoint`-ით პოულობს საქაღალდეს, ტაბს, breadcrumb-ს ან sidebar-ს და `drop_target_update`-ით აბრუნებს.
 
 ## შედეგები
 
