@@ -130,6 +130,14 @@ export function PlusIcon() {
   );
 }
 
+export function MinusIcon() {
+  return (
+    <Icon size={14} stroke={1.3}>
+      <path d="M3 8h10" />
+    </Icon>
+  );
+}
+
 /** The 10 px cross of a tab's close button. */
 export function CloseIcon() {
   return (
@@ -247,6 +255,24 @@ export function ChevronIcon() {
   return (
     <Icon size={10} stroke={1.6}>
       <path d="M6 4l4 4-4 4" />
+    </Icon>
+  );
+}
+
+/** The page before: the preview's pager. */
+export function PreviousIcon() {
+  return (
+    <Icon size={12} stroke={1.6}>
+      <path d="M10 3.5L5.5 8l4.5 4.5" />
+    </Icon>
+  );
+}
+
+/** The next page: the preview's pager. */
+export function NextIcon() {
+  return (
+    <Icon size={12} stroke={1.6}>
+      <path d="M6 3.5L10.5 8 6 12.5" />
     </Icon>
   );
 }

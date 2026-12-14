@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { closePreview, commands, openPreview, type PreviewProperties } from "../../ipc";
+import {
+  closePreview,
+  commands,
+  openPreview,
+  type PreviewProperties,
+  previewAssetUrl,
+} from "../../ipc";
 
 /**
  * How long the selection must stay put before the preview reads the file (its thumbnail, Shell
@@ -32,29 +38,38 @@ export function useSettled(key: string, delay = SETTLE_MS): string {
 }
 
 /**
- * The file in preview's asset token (`openPreview`): the viewers (#70, #71) fetch the file at
- * `previewAssetUrl(token)`. Null while the preview has no file the core serves: nothing
- * selected, a folder, or a cloud-only file.
+ * The file in preview (`file`: its listing, entry and version) and its asset token
+ * (`openPreview`): the viewers show the file at `previewAssetUrl(token)`. The token is null while
+ * the preview has no file the core serves: nothing selected, a folder, or a cloud-only file.
  */
-export const usePreviewAsset = create<{ token: number | null }>(() => ({ token: null }));
+export const usePreviewAsset = create<{ file: string; token: number | null }>(() => ({
+  file: "",
+  token: null,
+}));
 
 /**
  * Makes entry `entry` of listing `listing` the window's preview once the selection has settled
  * on it (`ready`), so the core serves that one file on the asset protocol, and no other (Tech PRD
  * «Preview»); none serves nothing. Ends the preview when the panel goes (Alt+P, a narrow window,
  * another tab).
+ *
+ * Gives the URL the file is served at, once it is. `version` stands for what is in the file and
+ * where it is: when it changes (saved again, renamed, downloaded from the cloud) the file is
+ * opened anew, at another URL, so a viewer never mixes two versions of it.
  */
 export function usePreviewFile(
   listing: number | undefined,
   entry: number | undefined,
+  version: string,
   ready: boolean,
-): void {
+): string | undefined {
+  const file = `${listing}:${entry}:${version}`;
   useEffect(() => {
     if (!ready) {
       return;
     }
     let live = true;
-    usePreviewAsset.setState({ token: null });
+    usePreviewAsset.setState({ file, token: null });
     if (listing === undefined || entry === undefined) {
       void closePreview();
       return;
@@ -67,7 +82,7 @@ export function usePreviewFile(
     return () => {
       live = false;
     };
-  }, [listing, entry, ready]);
+  }, [listing, entry, file, ready]);
 
   useEffect(
     () => () => {
@@ -76,6 +91,9 @@ export function usePreviewFile(
     },
     [],
   );
+
+  const token = usePreviewAsset((state) => (state.file === file ? state.token : null));
+  return token === null ? undefined : previewAssetUrl(token);
 }
 
 /** What `previewProperties` gave for one file. */

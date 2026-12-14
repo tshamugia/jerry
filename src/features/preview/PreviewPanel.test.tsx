@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PreviewProperties } from "../../ipc";
+import { type PreviewProperties, previewAssetUrl } from "../../ipc";
 import {
   batchMessage,
   doneMessage,
@@ -21,8 +21,19 @@ import { useSettings } from "../../stores/settings";
 import { defaultSettings } from "../../stores/settings.testing";
 import { addTab, resetTabs, type Tab } from "../../stores/tabs";
 import { useWindow } from "../../stores/window";
+import { fakeBoxes } from "../../ui/useBoxSize.testing";
 import { SETTLE_MS, usePreviewAsset, useSettled } from "./hooks";
 import PreviewPanel from "./PreviewPanel";
+import type { ViewerProps } from "./viewers/viewers";
+
+// What it does with a PDF is its own tests'; here it only says which file it got.
+vi.mock("./viewers/PdfViewer", () => ({
+  default: ({ url, onDetails }: ViewerProps) => (
+    <button type="button" onClick={() => onDetails?.({ pages: 7, title: "From the file" })}>
+      {`PDF at ${url}`}
+    </button>
+  ),
+}));
 
 const modified = new Date(2026, 10, 30, 14, 5).getTime();
 
@@ -32,6 +43,8 @@ const entries: TestEntry[] = [
   { name: "ფოტო.jpg", size: 1_048_576, modified },
   // OneDrive's online-only file: RECALL_ON_DATA_ACCESS.
   { name: "ნახაზი.dwg", size: 4096, attributes: 0x40_0020, modified },
+  { name: "scan.pdf", size: 5000, modified },
+  { name: "ღრუბელი.jpg", size: 5000, attributes: 0x40_0020, modified },
 ];
 
 const pdf: PreviewProperties = {
@@ -50,7 +63,11 @@ let tab: Tab;
 beforeEach(async () => {
   useSettings.setState({ settings: defaultSettings });
   core = fakeListings({
-    messages: () => [batchMessage(0, entries), orderMessage([0, 1, 2, 3]), doneMessage(4, 1, 1)],
+    messages: () => [
+      batchMessage(0, entries),
+      orderMessage([0, 1, 2, 3, 4, 5]),
+      doneMessage(6, 1, 1),
+    ],
     other: (cmd, args) => {
       if (cmd === "preview_open") {
         return 10 + (args.entry as number);
@@ -65,15 +82,16 @@ beforeEach(async () => {
   });
   tab = addTab("left");
   await tab.open({ kind: "path", path: String.raw`C:\Work` });
-  await waitFor(() => expect(tab.folder.store.getState().entries.count).toBe(4));
+  await waitFor(() => expect(tab.folder.store.getState().entries.count).toBe(6));
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   resetTabs();
   useWindow.setState({ activePane: "left" });
   useSettings.setState({ settings: undefined });
-  usePreviewAsset.setState({ token: null });
+  usePreviewAsset.setState({ file: "", token: null });
 });
 
 function select(ids: number[], focused = ids[0]) {
@@ -139,6 +157,63 @@ test("a cloud-only file says so; a folder has no size and no Shell read", async 
   expect(within(details()).queryByText("Size")).toBeNull();
   await waitFor(() => expect(sent("preview_open").at(-1)).toEqual({ listing: 1, entry: 0 }));
   expect(sent("preview_properties").map((args) => args.entry)).not.toContain(0);
+});
+
+test("a PDF and an image show in the panel without being opened (PRD scenario 9)", async () => {
+  const boxes = fakeBoxes({ width: 200, height: 100 });
+  render(<PreviewPanel />);
+  select([1]);
+  expect(await screen.findByText(`PDF at ${previewAssetUrl(11)}`)).toBeInTheDocument();
+
+  select([2]);
+  const image = await screen.findByAltText<HTMLImageElement>("ფოტო.jpg");
+  expect(image).toHaveAttribute("src", previewAssetUrl(12));
+  Object.defineProperties(image, { naturalWidth: { value: 4000 }, naturalHeight: { value: 2000 } });
+  fireEvent.load(image);
+  boxes.measure();
+  expect(image).toHaveStyle({ width: "200px", height: "100px" });
+  // The Shell had no dimensions for it: they come from the image itself.
+  expect(detail("Dimensions")).toBe("4,000 × 2,000");
+  expect(sent("open_entries")).toEqual([]);
+});
+
+test("what a viewer found is said of its own file only", async () => {
+  render(<PreviewPanel />);
+  select([4]);
+  fireEvent.click(await screen.findByText(`PDF at ${previewAssetUrl(14)}`));
+  expect(detail("Pages")).toBe("7");
+  expect(detail("Title")).toBe("From the file");
+  select([1]);
+  await screen.findByText(`PDF at ${previewAssetUrl(11)}`);
+  expect(detail("Title")).toBe("LAN layout, ground floor");
+});
+
+test("a cloud-only file is never read: its thumbnail shows, not the file", async () => {
+  render(<PreviewPanel />);
+  select([5]);
+  expect(screen.getByText("This file is only in the cloud")).toBeInTheDocument();
+  // The core serves nothing of it either, but even a URL wouldn't be used.
+  await waitFor(() => expect(usePreviewAsset.getState().token).toBe(15));
+  expect(screen.queryByAltText("ღრუბელი.jpg")).toBeNull();
+  expect(document.querySelector(`[src="${previewAssetUrl(15)}"]`)).toBeNull();
+});
+
+test("a file saved again while it shows is opened anew", async () => {
+  render(<PreviewPanel />);
+  select([2]);
+  await screen.findByAltText("ფოტო.jpg");
+  const opens = sent("preview_open").length;
+  act(() => {
+    const { entries, version } = tab.folder.store.getState();
+    entries.modified[2] = modified + 5000;
+    tab.folder.store.setState({ version: version + 1 });
+  });
+  await waitFor(() => expect(sent("preview_open").length).toBe(opens + 1));
+  expect(sent("preview_open").at(-1)).toEqual({ listing: 1, entry: 2 });
+  // Selecting more files around it isn't a change to it.
+  select([1, 2], 2);
+  await act(async () => {});
+  expect(sent("preview_open").length).toBe(opens + 1);
 });
 
 test("nothing selected, or the panel gone, ends the preview: the core serves nothing", async () => {
