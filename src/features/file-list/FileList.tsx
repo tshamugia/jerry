@@ -26,6 +26,7 @@ import type { Tab } from "../../stores/tabs";
 import { type PaneSide, useWindow } from "../../stores/window";
 import { strings } from "../../strings";
 import { ContextMenu, openContextMenuAt } from "../../ui/ContextMenu";
+import { LoadingBar, useDelayed } from "../../ui/LoadingBar";
 import { useCutRows } from "../clipboard/clipboard";
 import { openItems } from "../navigation/open";
 import { nothingFocused } from "../navigation/panes";
@@ -569,6 +570,7 @@ function ViewList({ view, tab, pane }: { view: View; tab: Tab; pane: PaneSide })
           )}
         </div>
       </ContextMenu>
+      {/* List and Grid have no column header: the bar runs along the list's top edge. */}
       {!details && slow && <LoadingBar />}
       {message && (
         // Over the list, under its header, as wide as the pane even when the columns are wider.
@@ -588,15 +590,6 @@ const SCROLL: Record<View, string> = {
   grid: "overflow-x-hidden overflow-y-auto",
   list: "overflow-x-auto overflow-y-hidden",
 };
-
-/** List and Grid have no column header: the loading bar runs along the list's top edge. */
-function LoadingBar() {
-  return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 overflow-hidden">
-      <div className="h-full w-1/3 animate-loading bg-accent motion-reduce:animate-none" />
-    </div>
-  );
-}
 
 /** Panes whose list had the keyboard when it unmounted: the next one there (another tab's) takes it. */
 const handOver = new Set<PaneSide>();
@@ -701,18 +694,4 @@ function isMenuKey(event: KeyboardEvent): boolean {
 function isShortcut(event: KeyboardEvent): boolean {
   const command = lookup(useKeymap.getState().keymap, event.nativeEvent, keyTarget(event.target));
   return command !== undefined && isEnabled(command);
-}
-
-/** `on`, once it has stayed on for `ms`; off at once. */
-function useDelayed(on: boolean, ms: number): boolean {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!on) {
-      setLate(false);
-      return;
-    }
-    const timer = setTimeout(() => setLate(true), ms);
-    return () => clearTimeout(timer);
-  }, [on, ms]);
-  return on && late;
 }
