@@ -15,19 +15,24 @@
 //! [`main_thread::init`]: crate::main_thread::init
 //! [`run_on_main`]: crate::main_thread::run_on_main
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::Instant;
 
 use jerry_core::JerryError;
-use windows::Win32::Foundation::{DRAGDROP_S_DROP, HWND};
+use windows::Win32::Foundation::{DRAGDROP_S_DROP, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Ole::{
     DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE,
 };
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
+};
 use windows::Win32::UI::Shell::CFSTR_PERFORMEDDROPEFFECT;
-use windows::Win32::UI::WindowsAndMessaging::{SM_CXDRAG, SM_CYDRAG};
+use windows::Win32::UI::WindowsAndMessaging::{
+    KillTimer, PostThreadMessageW, SM_CXDRAG, SM_CYDRAG, SetTimer, WM_KEYDOWN,
+};
 use windows::core::{HRESULT, Interface};
 
 use crate::data_object;
@@ -74,9 +79,20 @@ pub enum DragOutcome {
 }
 
 thread_local! {
-    /// A drag is running on this (the main) thread: `SHDoDragDrop`'s loop dispatches Jerry's
-    /// tasks, so a second drag could start inside the first.
-    static DRAGGING: Cell<bool> = const { Cell::new(false) };
+    /// The files of the drag running on this (the main) thread: `SHDoDragDrop`'s loop dispatches
+    /// Jerry's tasks, so a second drag could start inside the first, and Jerry's own drop target
+    /// ([`drop`](crate::drop)) takes their exact paths from here.
+    static DRAGGED: RefCell<Option<Vec<PathBuf>>> = const { RefCell::new(None) };
+}
+
+/// Whether Jerry's own drag runs. Main thread only.
+pub(crate) fn is_dragging() -> bool {
+    DRAGGED.with_borrow(Option::is_some)
+}
+
+/// The exact paths Jerry drags now, if its own drag runs. Main thread only.
+pub(crate) fn dragged() -> Option<Vec<PathBuf>> {
+    DRAGGED.with_borrow(Clone::clone)
 }
 
 /// Windows' drag threshold (`SM_CXDRAG`, `SM_CYDRAG`) at 96 DPI, so in DIPs, which are the page's
@@ -113,8 +129,8 @@ fn positive(metric: i32) -> u32 {
 ///
 /// `NotFound` with its path for a file that is gone.
 pub fn drag_files(owner: isize, paths: &[PathBuf]) -> Result<DragOutcome, JerryError> {
-    if DRAGGING.get() || !button_down() {
-        tracing::debug!(dragging = DRAGGING.get(), "drag not started");
+    if is_dragging() || !button_down() {
+        tracing::debug!(dragging = is_dragging(), "drag not started");
         return Ok(DragOutcome::NotStarted);
     }
     let prepared = Instant::now();
@@ -134,7 +150,10 @@ pub fn drag_files(owner: isize, paths: &[PathBuf]) -> Result<DragOutcome, JerryE
     let allowed = DROPEFFECT(DROPEFFECT_COPY.0 | DROPEFFECT_MOVE.0 | DROPEFFECT_LINK.0);
     let mut effect = DROPEFFECT_NONE;
     let started = Instant::now();
-    DRAGGING.set(true);
+    DRAGGED.set(Some(paths.to_vec()));
+    // Jerry's own drop target, over its own windows from the first move.
+    crate::drop::sync();
+    let esc = EscWatch::start();
     // SAFETY: `data` is a live IDataObject of this thread, borrowed for the whole call; a null
     // drop source makes the Shell use its default one; `effect` is a valid out pointer. `owner` is
     // Jerry's window (a stale handle only costs the drag image).
@@ -147,7 +166,8 @@ pub fn drag_files(owner: isize, paths: &[PathBuf]) -> Result<DragOutcome, JerryE
             &mut effect,
         )
     };
-    DRAGGING.set(false);
+    drop(esc);
+    DRAGGED.set(None);
     let drag_ms = started.elapsed().as_millis() as u64;
     hr.ok()?;
 
@@ -174,6 +194,62 @@ pub fn drag_files(owner: isize, paths: &[PathBuf]) -> Result<DragOutcome, JerryE
     Ok(outcome)
 }
 
+/// Brings Esc to the drag loop. The loop cancels on a `WM_KEYDOWN` it finds in this thread's
+/// queue, but the keyboard is with WebView2's window, so a real Esc goes to the browser process
+/// and the loop never sees it. While this lives, a timer on this thread (the loop dispatches it)
+/// looks at the key itself and posts the message.
+struct EscWatch(usize);
+
+/// How often it looks, in milliseconds: at most that late, Esc cancels.
+const ESC_MS: u32 = 16;
+
+impl EscWatch {
+    fn start() -> Self {
+        // One pressed before the drag isn't meant for it.
+        esc_pressed();
+        // SAFETY: a timer of this thread without a window; `look` is a plain function.
+        let timer = unsafe { SetTimer(None, 0, ESC_MS, Some(Self::look)) };
+        if timer == 0 {
+            tracing::warn!("no timer for Esc: the drag ends only with the mouse button");
+        }
+        Self(timer)
+    }
+
+    unsafe extern "system" fn look(_: HWND, _: u32, _: usize, _: u32) {
+        if esc_pressed() {
+            // SAFETY: posts to this thread's own queue, which exists: it runs the drag's loop.
+            let posted = unsafe {
+                PostThreadMessageW(
+                    GetCurrentThreadId(),
+                    WM_KEYDOWN,
+                    WPARAM(usize::from(VK_ESCAPE.0)),
+                    LPARAM(1),
+                )
+            };
+            if let Err(error) = posted {
+                tracing::warn!(%error, "Esc didn't reach the drag");
+            }
+        }
+    }
+}
+
+impl Drop for EscWatch {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            // SAFETY: the timer `start` made, on the same thread.
+            if let Err(error) = unsafe { KillTimer(None, self.0) } {
+                tracing::warn!(%error, "the drag's Esc timer stays");
+            }
+        }
+    }
+}
+
+/// Whether Esc is down, or was pressed since the last call.
+fn esc_pressed() -> bool {
+    // SAFETY: a plain Win32 query without pointers.
+    unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) != 0 }
+}
+
 /// How a drop ended, from the effect `Drop` returned and the "Performed DropEffect" the target
 /// wrote back, if any (MSDN «Handling Shell Data Transfer Scenarios»). After an optimized move the
 /// target moved the files itself and writes NONE, or nothing; an unoptimized move writes MOVE.
@@ -190,7 +266,7 @@ fn outcome(effect: u32, performed: Option<u32>) -> DragOutcome {
 /// Whether a mouse button that drags (left or right) is down now: the page asked for the drag a
 /// few milliseconds ago, and the button may have come up since. `GetAsyncKeyState` reads the
 /// physical buttons, so swapped buttons don't matter: either one counts.
-fn button_down() -> bool {
+pub(crate) fn button_down() -> bool {
     [VK_LBUTTON, VK_RBUTTON].iter().any(|key| {
         // SAFETY: a plain Win32 query without pointers.
         let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
