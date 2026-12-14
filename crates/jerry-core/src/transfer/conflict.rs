@@ -188,7 +188,7 @@ pub(super) fn free_name(target: &Path, folder: bool) -> Result<PathBuf, JerryErr
 }
 
 /// The names Keep both tries for `target`, in order.
-pub(super) fn kept_names(target: &Path, folder: bool) -> impl Iterator<Item = PathBuf> + '_ {
+pub(crate) fn kept_names(target: &Path, folder: bool) -> impl Iterator<Item = PathBuf> + '_ {
     let name: Vec<u16> = target
         .file_name()
         .unwrap_or_default()

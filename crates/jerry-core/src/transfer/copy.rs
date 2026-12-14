@@ -40,7 +40,7 @@ const MAX_NAME: usize = 255;
 pub(super) const PART: &str = ".jerrypart";
 
 /// How many temporary names are tried next to files of that name Jerry didn't make in this run.
-const PART_NAMES: u32 = 100;
+pub(crate) const PART_NAMES: u32 = 100;
 
 /// How long to wait between attempts on a file another program holds for a moment.
 const HELD_FOR: [Duration; 3] = [
@@ -143,7 +143,7 @@ pub(super) fn copy_file(
 
 /// Gives a finished copy its final name. It never replaces anything: a name that is taken fails
 /// with [`ErrorCode::InvalidName`]. The temporary file stays for the caller either way.
-pub(super) fn take_name(part: &Path, target: &Path) -> Result<(), JerryError> {
+pub(crate) fn take_name(part: &Path, target: &Path) -> Result<(), JerryError> {
     patiently(|| {
         move_file(part, target).map_err(|error| {
             if is_taken(&error) {
@@ -183,7 +183,7 @@ fn write_part(
 
 /// The temporary name next to `target`: `name.ext.jerrypart`, shorter where a long name leaves no
 /// room for the ending, and with a number after the first attempt.
-fn part_name(target: &Path, attempt: u32) -> PathBuf {
+pub(crate) fn part_name(target: &Path, attempt: u32) -> PathBuf {
     let ending = if attempt == 0 {
         PART.to_owned()
     } else {
@@ -407,7 +407,7 @@ fn write_to_disk(part: &Path, written: &Stamp) -> Result<(), JerryError> {
 }
 
 /// Sets the attributes a copy keeps of `attributes`.
-pub(super) fn set_attributes(path: &Path, attributes: u32) -> Result<(), JerryError> {
+pub(crate) fn set_attributes(path: &Path, attributes: u32) -> Result<(), JerryError> {
     let kept = attributes & KEPT_ATTRIBUTES;
     let value = if kept == 0 {
         FILE_ATTRIBUTE_NORMAL.0
@@ -445,7 +445,7 @@ pub(super) fn set_times(
 }
 
 /// Removes a temporary file this run made, if it is still there.
-pub(super) fn discard(part: &Path) {
+pub(crate) fn discard(part: &Path) {
     let Ok(item) = probe(part) else { return };
     if let Err(error) = remove(&item) {
         tracing::warn!(%error, "can't remove a partly copied file");
