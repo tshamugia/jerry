@@ -1,9 +1,10 @@
 //! Naming entries of an open listing (#36): `create_folder` makes a new folder in the listing's
-//! folder (Ctrl+Shift+N), `rename` gives an entry a new name (F2). The UI checks names as the
-//! user types (`src/features/rename/name.ts`); core checks them again before anything is named
-//! (`jerry_core::name`). The listing's watcher shows the result.
+//! folder (Ctrl+Shift+N), `create_file` a new file (Ctrl+Alt+N, #55), `rename` gives an entry a new
+//! name (F2). The UI checks names as the user types (`src/features/rename/name.ts`); core checks
+//! them again before anything is named (`jerry_core::name`). The listing's watcher shows the
+//! result.
 
-use jerry_core::create::create_folder as make_folder;
+use jerry_core::create::{create_file as make_file, create_folder as make_folder};
 use jerry_core::rename::rename as rename_path;
 use jerry_core::{ErrorCode, JerryError};
 use tauri::{AppHandle, Manager};
@@ -29,6 +30,17 @@ pub async fn create_folder(
         new_folder(&listings, listing, &name)
     })
     .await
+}
+
+/// Makes a file named `name` in the folder of listing `listing`: an empty document Word or Excel
+/// opens for `.docx` and `.xlsx`, an empty file for any other extension. A name that is taken gets a
+/// number, `name (2).ext`; nothing is ever replaced. Returns the name it got, and fails as
+/// `create_folder` does.
+#[tauri::command]
+#[specta::specta]
+pub async fn create_file(app: AppHandle, listing: u32, name: String) -> Result<String, JerryError> {
+    let listings = app.state::<Listings>().inner().clone();
+    jobs::background("create file", move || new_file(&listings, listing, &name)).await
 }
 
 /// Renames entry `entry` of listing `listing` to `name`, in the same folder. A change of case
@@ -61,6 +73,15 @@ fn new_folder(listings: &Listings, listing: u32, name: &str) -> Result<String, J
         .ok_or_else(|| JerryError::new(ErrorCode::NotFound))?;
     let created = make_folder(&folder, name)?;
     tracing::info!("folder created");
+    Ok(created)
+}
+
+fn new_file(listings: &Listings, listing: u32, name: &str) -> Result<String, JerryError> {
+    let folder = listings
+        .folder(listing)
+        .ok_or_else(|| JerryError::new(ErrorCode::NotFound))?;
+    let created = make_file(&folder, name)?;
+    tracing::info!("file created");
     Ok(created)
 }
 
@@ -117,6 +138,10 @@ mod tests {
             new_folder(&listings, listing, "New folder").as_deref(),
             Ok("New folder (2)")
         );
+        assert_eq!(
+            new_file(&listings, listing, "ნახაზი.dwg").as_deref(),
+            Ok("ნახაზი (2).dwg")
+        );
         rename_entry(&listings, listing, 0, "Ნახაზი v2.dwg").expect("renames");
         assert!(dir.path().join("Ნახაზი v2.dwg").exists());
 
@@ -125,6 +150,8 @@ mod tests {
         let gone = rename_entry(&listings, listing, 99, "x").expect_err("no such entry");
         assert_eq!(gone.code, ErrorCode::NotFound);
         let closed = new_folder(&listings, listing + 1, "x").expect_err("no such listing");
+        assert_eq!(closed.code, ErrorCode::NotFound);
+        let closed = new_file(&listings, listing + 1, "x.txt").expect_err("no such listing");
         assert_eq!(closed.code, ErrorCode::NotFound);
     }
 }

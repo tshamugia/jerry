@@ -25,7 +25,7 @@
 
 pub mod conflict;
 mod control;
-mod copy;
+pub(crate) mod copy;
 mod execute;
 pub mod journal;
 mod link;

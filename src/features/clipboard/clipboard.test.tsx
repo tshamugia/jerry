@@ -7,18 +7,22 @@ import type { JerryError } from "../../ipc";
 import {
   batchMessage,
   type Call,
+  diffMessage,
   doneMessage,
   fakeListings,
   orderMessage,
+  type TestEntry,
 } from "../../ipc/listing.testing";
 import { useSettings } from "../../stores/settings";
 import { defaultSettings } from "../../stores/settings.testing";
 import { resetTabs } from "../../stores/tabs";
 import { paneFolder, paneTabs } from "../../stores/tabs.testing";
+import { useToasts } from "../../stores/toasts";
 import { useWindow } from "../../stores/window";
 import { PaneList } from "../file-list/PaneList";
+import { cancelRename } from "../rename/rename";
 import { ClipboardDialog } from "./ClipboardDialog";
-import { syncClipboard, useClipboard } from "./clipboard";
+import { pasteEntries, syncClipboard, useClipboard } from "./clipboard";
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "clientHeight", {
@@ -30,6 +34,8 @@ beforeEach(() => {
   paneTabs();
 });
 afterEach(() => {
+  cancelRename();
+  useToasts.setState({ toasts: [] });
   resetTabs();
   useSettings.setState({ settings: undefined });
   useWindow.setState({ activePane: "left" });
@@ -48,20 +54,24 @@ function Window() {
 
 /**
  * The left pane shows ნახაზი.dwg (0), b.txt (2) and c.txt (3); desktop.ini (1) is hidden. The fake
- * core answers the clipboard commands with `answer`, null by default.
+ * core answers the clipboard commands with `answer`, null by default. `more` follows them.
  */
-async function shown(answer: (cmd: string, args: Record<string, unknown>) => unknown = () => null) {
+async function shown(
+  answer: (cmd: string, args: Record<string, unknown>) => unknown = () => null,
+  more: TestEntry[] = [],
+) {
   useSettings.setState({ settings: defaultSettings });
-  const { calls } = fakeListings({
+  const { calls, send } = fakeListings({
     messages: () => [
       batchMessage(0, [
         { name: "ნახაზი.dwg", size: 10 },
         { name: "desktop.ini", attributes: 0x2 | 0x4 },
         { name: "b.txt" },
         { name: "c.txt" },
+        ...more,
       ]),
-      orderMessage([0, 1, 2, 3]),
-      doneMessage(4, 1, 1),
+      orderMessage([0, 1, 2, 3, ...more.map((_, at) => at + 4)]),
+      doneMessage(4 + more.length, 1, 1),
     ],
     other: answer,
   });
@@ -69,7 +79,7 @@ async function shown(answer: (cmd: string, args: Record<string, unknown>) => unk
   const folder = paneFolder("left");
   await act(() => folder.open({ kind: "path", path: String.raw`C:\Work` }));
   await waitFor(() => expect(folder.store.getState().status).toBe("ready"));
-  return { folder, calls };
+  return { folder, calls, send };
 }
 
 const press = (code: string, init: { ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean }) =>
@@ -123,6 +133,64 @@ test("Ctrl+V pastes into the pane's folder, whatever is selected", async () => {
   press("KeyV", { ctrlKey: true });
 
   await waitFor(() => expect(sent(calls, "clipboard_paste")).toEqual([{ listing: 1, into: null }]));
+});
+
+test("without files Ctrl+V saves the clipboard's image or text as a file and opens its name", async () => {
+  const { folder, calls, send } = await shown((cmd) =>
+    cmd === "paste_as_file" ? "Pasted image.png" : null,
+  );
+  press("KeyV", { ctrlKey: true });
+
+  await waitFor(() =>
+    expect(sent(calls, "paste_as_file")).toEqual([
+      {
+        listing: 1,
+        into: null,
+        names: { image: "Pasted image.png", text: "Pasted text.txt" },
+      },
+    ]),
+  );
+  act(() => {
+    send(diffMessage([4], [], [{ name: "Pasted image.png" }]));
+    send(orderMessage([0, 1, 2, 3, 4]));
+  });
+  const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+  expect(field.value).toBe("Pasted image.png");
+  expect([field.selectionStart, field.selectionEnd]).toEqual([0, "Pasted image".length]);
+  expect(folder.store.getState().selected).toEqual(new Set([4]));
+});
+
+test("files on the clipboard are pasted, never saved as a new file", async () => {
+  const { calls } = await shown((cmd) => (cmd === "clipboard_paste" ? 7 : null));
+  press("KeyV", { ctrlKey: true });
+  await waitFor(() => expect(sent(calls, "clipboard_paste")).toHaveLength(1));
+  await act(async () => {});
+  expect(sent(calls, "paste_as_file")).toEqual([]);
+});
+
+test("a file made in a subfolder is told in a toast; one that can't be made says why", async () => {
+  let denied = true;
+  const { calls } = await shown(
+    (cmd) => {
+      if (cmd !== "paste_as_file") return null;
+      if (!denied) return "Pasted text (2).txt";
+      denied = false;
+      return Promise.reject({ code: "AccessDenied", path: String.raw`C:\Work\არქივი` });
+    },
+    [{ name: "არქივი", attributes: 0x10 }],
+  );
+
+  await act(() => pasteEntries(4));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Couldn't paste")).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+
+  await waitFor(() =>
+    expect(useToasts.getState().toasts).toMatchObject([
+      { tone: "success", title: "Created “Pasted text (2).txt”", detail: "in არქივი" },
+    ]),
+  );
+  expect(sent(calls, "paste_as_file").map((args) => args.into)).toEqual([4, 4]);
 });
 
 test("Ctrl+Shift+C copies the paths and Ctrl+Alt+C the names", async () => {

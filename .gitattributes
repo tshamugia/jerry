@@ -10,3 +10,5 @@
 *.icns binary
 *.woff2 binary
 *.zip binary
+*.docx binary
+*.xlsx binary
