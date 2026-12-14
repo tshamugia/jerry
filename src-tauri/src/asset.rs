@@ -7,7 +7,8 @@
 //! grows and takes file paths from the page, while this one serves a window only the one file it
 //! previews now, and the path never leaves Rust (CLAUDE.md, architecture rule 4).
 //!
-//! - A token that isn't the window's preview now, or a file that went away: `404`.
+//! - A token that isn't the window's preview now, or a file that went away: `404`. A file
+//!   Windows refuses to open: `403`; one another program holds: `423`.
 //! - A cloud-only file is never read, which would download it: `403`. Checked on every request,
 //!   since a file can go online-only while it is in preview.
 //! - One `Range: bytes=…` (a `<video>` seeking, pdf.js): `206` with at most [`MAX_PART`] bytes,
@@ -20,10 +21,11 @@
 //! from there.
 
 use std::fs::File;
-use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use jerry_core::job::run_job;
+use jerry_core::{ErrorCode, JerryError};
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
@@ -97,11 +99,11 @@ fn serve(path: &Path, range: Option<&str>, head: bool) -> Response<Vec<u8>> {
     }
     let mut file = match File::open(path) {
         Ok(file) => file,
-        Err(error) => return status(failed(error.kind())),
+        Err(error) => return status(failed(error)),
     };
     let len = match file.metadata() {
         Ok(metadata) => metadata.len(),
-        Err(error) => return status(failed(error.kind())),
+        Err(error) => return status(failed(error)),
     };
     let (code, start, count) = match plan(range, len) {
         Plan::Whole if len > MAX_WHOLE => return status(StatusCode::PAYLOAD_TOO_LARGE),
@@ -123,7 +125,7 @@ fn serve(path: &Path, range: Option<&str>, head: bool) -> Response<Vec<u8>> {
             .seek(SeekFrom::Start(start))
             .and_then(|_| (&mut file).take(count).read_to_end(&mut body));
         if let Err(error) = read {
-            return status(failed(error.kind()));
+            return status(failed(error));
         }
         if body.len() as u64 != count {
             // The file got shorter while it was read: ask again.
@@ -197,11 +199,13 @@ fn plan(range: Option<&str>, len: u64) -> Plan {
     }
 }
 
-/// The status for a file that couldn't be read.
-fn failed(kind: ErrorKind) -> StatusCode {
-    match kind {
-        ErrorKind::NotFound => StatusCode::NOT_FOUND,
-        ErrorKind::PermissionDenied => StatusCode::FORBIDDEN,
+/// The status for a file that couldn't be read; the viewers say why in words
+/// (`src/features/preview/viewers/failure.ts`).
+fn failed(error: io::Error) -> StatusCode {
+    match JerryError::from(error).code {
+        ErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ErrorCode::AccessDenied => StatusCode::FORBIDDEN,
+        ErrorCode::InUse { .. } => StatusCode::LOCKED,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -336,6 +340,40 @@ mod tests {
 
         let gone = serve(&dir.path().join("gone.pdf"), None, false);
         assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_file_another_program_holds_is_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir().expect("temp folder");
+        let file = dir.path().join("გეგმა.pdf");
+        std::fs::write(&file, b"%PDF-1.7").expect("written");
+        let held = File::options()
+            .read(true)
+            .share_mode(0)
+            .open(&file)
+            .expect("held");
+        assert_eq!(serve(&file, None, false).status(), StatusCode::LOCKED);
+        assert_eq!(serve(&file, None, true).status(), StatusCode::LOCKED);
+        drop(held);
+        assert_eq!(serve(&file, None, false).status(), StatusCode::OK);
+    }
+
+    /// An SVG can carry scripts. The viewers show it only in an `<img>`, which runs none; should
+    /// one ever open as a page, its own policy still lets nothing in it run or load.
+    #[test]
+    fn an_svg_never_runs_as_a_page() {
+        let dir = tempfile::tempdir().expect("temp folder");
+        let file = dir.path().join("logo.svg");
+        std::fs::write(&file, b"<svg onload=\"alert(1)\"/>").expect("written");
+        let response = serve(&file, None, false);
+        assert_eq!(header(&response, header::CONTENT_TYPE), "image/svg+xml");
+        assert_eq!(
+            header(&response, header::CONTENT_SECURITY_POLICY),
+            "default-src 'none'; sandbox"
+        );
+        assert_eq!(header(&response, header::X_CONTENT_TYPE_OPTIONS), "nosniff");
     }
 
     #[test]
