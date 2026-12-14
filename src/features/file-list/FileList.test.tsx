@@ -357,6 +357,38 @@ test("a right press drags its item out; a move without the button held drags not
   expect(dragsStarted(core)).toHaveLength(1);
 });
 
+test("the page ignores the keys while its drag runs", async () => {
+  let drop = (_: unknown) => {};
+  await listed(
+    TEN,
+    IN_ORDER,
+    {},
+    {
+      other: (cmd) =>
+        cmd === "drag_start"
+          ? new Promise((resolve) => {
+              drop = resolve;
+            })
+          : null,
+    },
+  );
+  const pressed = vi.fn();
+  window.addEventListener("keydown", pressed);
+  fireEvent.pointerDown(nameOf("f1.txt"), { button: 0, pointerId: 1, clientY: 35 });
+  fireEvent.pointerMove(grid(), { pointerId: 1, buttons: 1, clientY: 45 });
+
+  fireEvent.keyDown(grid(), { key: "Escape", code: "Escape" });
+  fireEvent.keyDown(grid(), { key: "Delete", code: "Delete" });
+  expect(pressed).not.toHaveBeenCalled();
+
+  drop("cancelled");
+  await waitFor(() => {
+    fireEvent.keyDown(grid(), { key: "Escape", code: "Escape" });
+    expect(pressed).toHaveBeenCalled();
+  });
+  window.removeEventListener("keydown", pressed);
+});
+
 test("a drag that can't start says why", async () => {
   const gone = { code: "NotFound", path: String.raw`C:\Work\f1.txt`, params: {} };
   await listed(

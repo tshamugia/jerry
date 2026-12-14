@@ -17,6 +17,7 @@ import { errorText, strings } from "../../strings";
 import { DropdownItem, DropdownMenu } from "../../ui/DropdownMenu";
 import { IconButton } from "../../ui/IconButton";
 import { ChevronIcon, MoreIcon } from "../../ui/icons";
+import { dropOn } from "../drop/spot";
 import { focusListSoon } from "../filter/focus";
 import { addressError, addressTarget, editAddress, stopEditing, useAddressEdit } from "./address";
 
@@ -76,7 +77,11 @@ function Crumbs({ tab, pane, crumbs }: { tab: Tab; pane: PaneSide; crumbs: reado
 
   const last = crumbs.length - 1;
   const segment = (crumb: Crumb, index: number) => (
-    <span key={crumb.folder} className="flex min-w-0 shrink-0 items-center last:shrink">
+    <span
+      key={crumb.folder}
+      {...dropOn({ kind: "folder", folder: crumb.folder }, crumb.name)}
+      className="flex min-w-0 shrink-0 items-center rounded-kbd last:shrink"
+    >
       {index === last ? (
         <span className="truncate px-1 font-semibold text-fg">{crumb.name}</span>
       ) : (

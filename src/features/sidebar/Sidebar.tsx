@@ -7,6 +7,7 @@ import { ContextMenu, MenuItem } from "../../ui/ContextMenu";
 import { Dialog } from "../../ui/Dialog";
 import { IconButton } from "../../ui/IconButton";
 import { EjectIcon, PlusIcon, SettingsIcon, SidebarIcon } from "../../ui/icons";
+import { dropOn } from "../drop/spot";
 import {
   FavoriteExplained,
   FavoritesFailed,
@@ -86,15 +87,19 @@ export const Sidebar = memo(function Sidebar() {
         <FavoritesSection current={current} />
         <RecentSection />
         <Separator />
-        {places.map((place) => (
-          <NavItem
-            key={place.place}
-            path={place.path}
-            icon={<ItemIcon src={placeIconUrl(place.place, 16)} />}
-            label={place.name ?? t.places[place.place]}
-            selected={selected(place.path)}
-          />
-        ))}
+        {places.map((place) => {
+          const name = place.name ?? t.places[place.place];
+          return (
+            <NavItem
+              key={place.place}
+              {...dropOn({ kind: "place", place: place.place }, name)}
+              path={place.path}
+              icon={<ItemIcon src={placeIconUrl(place.place, 16)} />}
+              label={name}
+              selected={selected(place.path)}
+            />
+          );
+        })}
         <Separator />
         <Caption section="drives" label={t.drives} folded={folded.has("drives")} />
         {!folded.has("drives") &&
@@ -158,6 +163,7 @@ function DriveItem({ drive, selected }: { drive: Drive; selected: boolean }) {
   const root = driveRoot(drive.letter);
   return (
     <div
+      {...dropOn({ kind: "drive", letter: drive.letter }, name)}
       className={`relative flex shrink-0 items-center rounded-ctrl ${selected ? "bg-nav-sel" : ""}`}
     >
       {selected && <Pill />}
@@ -208,6 +214,7 @@ function NetworkDriveItem({ drive, selected }: { drive: Drive; selected: boolean
   const server = drive.remote?.replace(/^\\\\/, "").split("\\")[0];
   return (
     <NavItem
+      {...dropOn({ kind: "drive", letter: drive.letter }, name)}
       path={driveRoot(drive.letter)}
       icon={<ItemIcon src={driveIconUrl(drive.letter, 16)} />}
       label={name}
@@ -231,6 +238,7 @@ function NetworkPlaceItem({ place, selected }: { place: NetworkPlace; selected: 
       }
     >
       <NavItem
+        {...dropOn({ kind: "network", path: place.path }, place.name)}
         path={place.path}
         icon={<ItemIcon src={placeIconUrl("share" satisfies Place, 16)} />}
         label={place.name}

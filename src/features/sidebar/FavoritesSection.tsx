@@ -17,6 +17,7 @@ import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/ContextMenu";
 import { Dialog } from "../../ui/Dialog";
 import { IconButton } from "../../ui/IconButton";
 import { FolderIcon, PlusIcon, RecentIcon, SectionIcon } from "../../ui/icons";
+import { dropOn } from "../drop/spot";
 import {
   addCurrentFolder,
   canAddFavorite,
@@ -230,6 +231,7 @@ function FavoriteItem({
     >
       <NavItem
         {...dragProps(drag)}
+        {...dropOn(own, favorite.name)}
         path={favorite.path}
         icon={<FolderIcon />}
         label={favorite.name}
@@ -487,6 +489,7 @@ export function RecentSection() {
         recent.map((folder) => (
           <NavItem
             key={folder.path}
+            {...dropOn({ kind: "recent", path: folder.path }, folder.name)}
             path={folder.path}
             icon={<FolderIcon />}
             label={folder.name}

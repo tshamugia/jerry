@@ -4,6 +4,7 @@ import type { SortColumn } from "../ipc";
 import { clipboardStrings } from "./clipboard";
 import { copyingStrings } from "./copying";
 import { deleteStrings } from "./delete";
+import { dropStrings } from "./drop";
 import { errorStrings } from "./errors";
 import { previewStrings } from "./preview";
 import { propertiesStrings } from "./properties";
@@ -265,6 +266,8 @@ export const strings = {
   },
   /** Deleting (Del, Shift+Del). */
   deleting: deleteStrings,
+  /** Dropping files on Jerry (#59). */
+  drop: dropStrings,
   /** Properties (Alt+Enter) and Calculate size. */
   properties: propertiesStrings,
   /** New folder (Ctrl+Shift+N) and inline rename (F2). */

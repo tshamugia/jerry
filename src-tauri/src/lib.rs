@@ -8,6 +8,7 @@ pub mod delete;
 mod dev;
 pub mod drag;
 pub mod drives;
+pub mod drop;
 pub mod favorites;
 pub mod icons;
 pub mod instance;
@@ -114,6 +115,8 @@ macro_rules! commands {
             clipboard::clipboard_has_files,
             drag::drag_threshold,
             drag::drag_start,
+            drop::drop_target_update,
+            drop::drop_finish,
             delete::delete_check,
             delete::delete_measure,
             delete::delete_measure_cancel,
@@ -202,6 +205,9 @@ fn specta_builder() -> Builder<tauri::Wry> {
             window::AppearanceChanged,
             drives::DrivesChanged,
             drives::NetworkPlacesChanged,
+            drop::DragOver,
+            drop::DragLeft,
+            drop::DragDropped,
             favorites::FavoritesChanged,
             favorites::RecentFoldersChanged,
             instance::LaunchOpened,
@@ -343,6 +349,7 @@ pub fn run() -> tauri::Result<()> {
             app.manage(taskbar::Taskbar::start(app.handle()));
             app.manage(toast::Toasts::new(app.handle()));
             app.manage(transfers::Transfers::start(app.handle(), &db));
+            app.manage(drop::Drops::start(app.handle()));
             recent.attach(app.handle());
 
             // The window gets its theme and Mica at creation, so it needs the settings now, and

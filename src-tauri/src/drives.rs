@@ -3,6 +3,7 @@
 //! plugged in or pulled out reaches it through `jerry_win::devices`; ejecting goes through the
 //! Shell (`jerry_win::drives`).
 
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -10,11 +11,12 @@ use jerry_core::drives::{
     DriveList, DriveMonitor, Space, System, network_place, server_name, share_name,
 };
 use jerry_core::error::display_path;
+use jerry_core::path::long_path;
 use jerry_core::space::{SPACE_WAIT, SpaceReader};
 use jerry_core::{ErrorCode, JerryError};
 use jerry_win::icons::Place;
 use jerry_win::shell_pool::ShellPool;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_specta::Event;
@@ -91,7 +93,7 @@ pub struct SidebarPlace {
 }
 
 /// The standard places, as `icon://` names them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaceName {
     Desktop,
@@ -145,7 +147,7 @@ pub struct EjectCheck {
 }
 
 /// `"E"` as a drive letter, upper case.
-fn drive_letter(letter: &str) -> Result<u8, JerryError> {
+pub(crate) fn drive_letter(letter: &str) -> Result<u8, JerryError> {
     match letter.as_bytes() {
         [letter] if letter.is_ascii_alphabetic() => Ok(letter.to_ascii_uppercase()),
         _ => Err(JerryError::new(ErrorCode::NotFound)),
@@ -216,6 +218,18 @@ pub async fn sidebar_places() -> Result<Vec<SidebarPlace>, JerryError> {
             .collect())
     })
     .await
+}
+
+/// The folder of a standard place, as a long path; `None` for one this user doesn't have.
+pub(crate) fn place_folder(place: PlaceName) -> Result<Option<PathBuf>, JerryError> {
+    let place = match place {
+        PlaceName::Desktop => Place::Desktop,
+        PlaceName::Downloads => Place::Downloads,
+        PlaceName::Documents => Place::Documents,
+        PlaceName::Pictures => Place::Pictures,
+        PlaceName::OneDrive => Place::OneDrive,
+    };
+    place.path().map(|path| long_path(&path)).transpose()
 }
 
 /// The network locations the user added, in sidebar order.

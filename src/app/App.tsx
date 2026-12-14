@@ -4,6 +4,7 @@ import { ShortcutTable } from "../commands/ShortcutTable";
 import { ClipboardDialog } from "../features/clipboard/ClipboardDialog";
 import { DeleteDialog } from "../features/delete/DeleteDialog";
 import { DevPanel } from "../features/dev/DevPanel";
+import { DropMenu } from "../features/drop/DropMenu";
 import { PaneList } from "../features/file-list/PaneList";
 import { OpenManyDialog } from "../features/navigation/OpenManyDialog";
 import { ShellDialog } from "../features/navigation/ShellDialog";
@@ -62,6 +63,7 @@ export function App() {
       <PropertiesDialog />
       <ConflictDialog />
       <RenameDialogs />
+      <DropMenu />
       <Toasts>
         <UnfinishedNotice />
         <UpdateNotice />
