@@ -30,7 +30,7 @@ export interface KeyTarget {
   scope: "window" | "rename" | "dialog";
   /**
    * What has the focus: a text field keeps its typing keys and AltGr, a button (or link, tab,
-   * checkbox) keeps Space and Enter.
+   * checkbox, the preview's player) keeps Space and Enter.
    */
   focus: "text" | "button" | "other";
 }

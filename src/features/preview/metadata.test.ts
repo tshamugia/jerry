@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { PreviewProperties } from "../../ipc";
-import { metadataRows, type PreviewEntry, typeLine } from "./metadata";
+import { metadataRows, type PreviewEntry, typeLine, withDetails } from "./metadata";
 
 const modified = new Date(2026, 10, 30, 14, 5).getTime();
 const created = new Date(2026, 9, 2, 9, 0).getTime();
@@ -81,6 +81,29 @@ test("a folder has no size, and dates follow the Date format setting", () => {
   });
   // No time recorded: no row.
   expect(rows({ ...folder, created: -11_644_473_600_000 })).not.toHaveProperty("Created");
+});
+
+test("what the viewer found fills in for the Shell, and never overrides it", () => {
+  const found = { pages: 12, title: "From the file", author: "File Author" };
+  // Windows has no PDF program's handler, or its answer isn't in yet.
+  const bare = { ...shell, pages: null, title: null, authors: [], tags: [] };
+  for (const properties of [bare, undefined]) {
+    expect(rows(pdf, withDetails(properties, found))).toMatchObject({
+      Pages: "12",
+      Title: "From the file",
+      Author: "File Author",
+    });
+  }
+  expect(withDetails(shell, found)).toEqual(shell);
+  expect(withDetails(shell, undefined)).toBe(shell);
+
+  // Width and height come from one place or the other, never one from each.
+  const pixels = { width: 4032, height: 3024 };
+  expect(withDetails({ ...shell, width: 100 }, pixels)).toMatchObject(pixels);
+  expect(withDetails({ ...shell, width: 100, height: 50 }, pixels)).toMatchObject({
+    width: 100,
+    height: 50,
+  });
 });
 
 test("the line under the name: Windows' type name once the Shell has given it", () => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { entryIconUrl, entryThumbUrl } from "../../ipc";
 import type { FolderEntries } from "../../stores/entries";
 import { type FolderState, useFolder } from "../../stores/folder";
@@ -15,7 +15,9 @@ import { focusListSoon } from "../filter/focus";
 import { openItems } from "../navigation/open";
 import { togglePreview } from "./commands";
 import { usePreviewFile, usePreviewProperties, useSettled } from "./hooks";
-import { metadataRows, type PreviewEntry, typeLine } from "./metadata";
+import { metadataRows, type PreviewEntry, typeLine, withDetails } from "./metadata";
+import { FileViewer } from "./viewers/FileViewer";
+import { type FileDetails, viewerFor } from "./viewers/viewers";
 
 const t = strings.preview;
 
@@ -31,15 +33,18 @@ const WELL_BOX_HEIGHT = 196 - 2 - 2 * 10;
 const WELL_INSET = 2 * 16 + 2 + 2 * 10;
 /** Thumbnail sizes step by this much, so a drag of the panel's edge doesn't ask for each pixel. */
 const THUMB_STEP = 64;
+/** The well: the stage the viewers show the file in. */
+const WELL = "h-preview-well rounded-well border border-stroke bg-preview-well";
 
 /**
- * The preview panel (#69, PRD «Preview პანელი»): the active pane's selected file, its thumbnail
- * (`thumb://`), Open, and its details from the listing and the Shell. It follows the selection:
- * the name shows at once, and the file is read (thumbnail, Shell properties, the asset protocol's
- * scope) once the selection has stayed put for a moment (`useSettled`).
+ * The preview panel (#69, PRD «Preview პანელი»): the active pane's selected file, shown by the
+ * viewer for its type (`viewers/`) or as its thumbnail (`thumb://`), Open, and its details from
+ * the listing, the Shell and the viewer. It follows the selection: the name shows at once, and
+ * the file is read (thumbnail, Shell properties, the file itself) once the selection has stayed
+ * put for a moment (`useSettled`).
  *
  * Loaded on its own (`Frame`, `lazy`), after the first frame: nothing of it is on the start path.
- * The viewers that show the file itself (#70, #71) come in chunks of their own too.
+ * The viewers come in chunks of their own too.
  *
  * `extra`: dev builds put the dev panel at its foot.
  */
@@ -77,7 +82,12 @@ function FolderPreview({ pane, tab, extra }: { pane: PaneSide; tab: Tab; extra: 
       : undefined;
   const key = shown === undefined ? "" : `${listing}:${shown}`;
   const ready = useSettled(key) === key;
-  usePreviewFile(listing, shown, ready);
+  const url = usePreviewFile(
+    listing,
+    shown,
+    shown === undefined ? "" : versionOf(entries, shown),
+    ready,
+  );
 
   const open = shown === undefined ? undefined : () => openItems(pane, tab, [shown]);
   return (
@@ -89,11 +99,24 @@ function FolderPreview({ pane, tab, extra }: { pane: PaneSide; tab: Tab; extra: 
           entries={entries}
           location={entries.location(shown) ?? path}
           ready={ready}
+          url={url}
           onOpen={open}
         />
       ) : undefined}
     </PanelBody>
   );
+}
+
+/**
+ * Stands for the content of file `id` and where it is: another one means the file was saved
+ * again, renamed, or went to or came from the cloud. A folder's content is never served.
+ */
+function versionOf(entries: FolderEntries, id: number): string {
+  return entries.isFolder(id)
+    ? ""
+    : [entries.modified[id], entries.sizes[id], entries.isCloudOnly(id), entries.names[id]].join(
+        ":",
+      );
 }
 
 function PanelBody({
@@ -154,10 +177,12 @@ interface FileProps {
   location: string | undefined;
   /** The selection has settled on it: read the file. */
   ready: boolean;
+  /** Where the core serves the file, once it does. */
+  url: string | undefined;
   onOpen: () => void;
 }
 
-function FilePreview({ listing, id, entries, location, ready, onOpen }: FileProps) {
+function FilePreview({ listing, id, entries, location, ready, url, onOpen }: FileProps) {
   const dateFormat = useSetting("dateFormat") ?? "DD.MM.YYYY";
   const width = useSetting("previewWidth") ?? 0;
   const folder = entries.isFolder(id);
@@ -172,7 +197,11 @@ function FilePreview({ listing, id, entries, location, ready, onOpen }: FileProp
     modified,
     location,
   };
-  const shell = usePreviewProperties(listing, id, modified, attributes, ready && !folder);
+  // By URL: what a viewer found in one file is never said of another.
+  const [found, setFound] = useState<{ url: string | undefined; details: FileDetails }>();
+  const onDetails = useCallback((details: FileDetails) => setFound({ url, details }), [url]);
+  const properties = usePreviewProperties(listing, id, modified, attributes, ready && !folder);
+  const shell = withDetails(properties, found && found.url === url ? found.details : undefined);
   const icon = { listing, id, key: entries.iconKeys[id] ?? 0, modified };
   const thumb = ready
     ? entryThumbUrl({ listing, id, modified, attributes }, thumbBox(width))
@@ -181,20 +210,29 @@ function FilePreview({ listing, id, entries, location, ready, onOpen }: FileProp
   return (
     <>
       <div className="flex flex-col gap-2 px-4">
-        <div className="flex h-preview-well flex-col items-center justify-center gap-2 rounded-well border border-stroke bg-preview-well p-2.5">
-          <Thumbnail
-            src={thumb}
-            icon={entryIconUrl(icon, WELL_ICON_PX)}
-            className="min-h-0 w-full flex-1"
-            iconClassName="size-16"
-          />
-          {cloudOnly && (
-            <p className="flex items-center gap-1.5 text-fg-2 text-small">
-              <CloudIcon />
-              {t.cloudOnly}
-            </p>
-          )}
-        </div>
+        <FileViewer
+          viewer={viewerFor({ name: entry.name, folder, cloudOnly })}
+          url={url}
+          name={entry.name}
+          stage={WELL}
+          cover={
+            <Thumbnail
+              src={thumb}
+              icon={entryIconUrl(icon, WELL_ICON_PX)}
+              className="min-h-0 w-full flex-1"
+              iconClassName="size-16"
+            />
+          }
+          note={
+            cloudOnly && (
+              <p className="flex items-center gap-1.5 text-fg-2 text-small">
+                <CloudIcon />
+                {t.cloudOnly}
+              </p>
+            )
+          }
+          onDetails={onDetails}
+        />
         <div className="flex items-start gap-2.5 pt-0.5">
           <img
             src={entryIconUrl(icon, NAME_ICON_PX)}

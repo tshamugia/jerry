@@ -2,7 +2,7 @@
 
 ტექნიკური სპეციფიკაცია · Oct 31, 2026 · @Tengo
 
-> წყარო: [Claude Doc](https://claude.ai/artifact/M8R2P7e9LGTitUdDakEAzz). ეს ფაილი მისი ასლია (ექსპორტი 14.12.2026).
+> წყარო: [Claude Doc](https://claude.ai/artifact/M8R2P7e9LGTitUdDakEAzz). ეს ფაილი მისი ასლია (ექსპორტი 15.12.2026).
 
 ## მიმოხილვა
 
@@ -459,6 +459,12 @@ Preview პანელი (#69, `src/features/preview/`) აქტიური 
 
 Asset protocol Jerry-ის საკუთარი handler-ია `asset` scheme-ზე (`src-tauri/src/asset.rs`), არა Tauri-ისა: Tauri-ის scope მხოლოდ იზრდება და გზას გვერდიდან იღებს. `preview_open(listing, entry)` ფანჯრის preview-ს ცვლის და token-ს აბრუნებს (`http://asset.localhost/<token>`); ფანჯარა მხოლოდ თავისი ამჟამინდელი preview-ს ფაილს იღებს, გზა კი Rust-ში რჩება. საქაღალდე და cloud-only ფაილი token-ს არ იღებს; cloud-only ყოველ მოთხოვნაზე ისევ მოწმდება (`403`). Range მოთხოვნა `206`-ს აბრუნებს, ერთ ჯერზე 4 MB-მდე; Range-ის გარეშე ფაილი 64 MB-მდე მიეწოდება. პასუხს აქვს `no-store`, `nosniff` და sandbox CSP. Jerry-ის CSP-ში asset `img-src`, `media-src` და `connect-src`-შია, რომ pdf.js-მა და ტექსტის viewer-მა ის `fetch`-ით (CORS) წაიკითხონ.
 
+Viewer-ები (#70, `src/features/preview/viewers/`) პანელისგან დამოუკიდებელია, რომ Quick Look-მა (#72) იგივე გამოიყენოს. ტიპს ერთი ადგილი არჩევს, `viewerFor` (`viewers.ts`), გაფართოებით; საქაღალდეს, cloud-only ფაილსა და სხვა ტიპებს viewer არ აქვს და მათი thumbnail ჩანს. `FileViewer` thumbnail-ს აჩვენებს, სანამ viewer მზად გახდება, და ისევ მას, მიზეზით და «Try again»-ით, თუ ფაილი ვერ ჩანს. მიზეზი asset protocol-ის სტატუსიდანაა: `403` უფლება არ არის, `404` ფაილი აღარ არის, `413` ძალიან დიდია, `423` სხვა პროგრამას უკავია; ფაილი, რომელსაც ბირთვი აწვდის, მაგრამ viewer ვერ ხსნის, დაზიანებულია. ხელახლა შენახული ან გადარქმეული ფაილი ახალ token-ს იღებს, ამიტომ viewer ორ ვერსიას არ ურევს.
+
+PDF-ს pdfjs-dist 6.5-ის "legacy" build ხსნის: ჩვეულებრივს უახლესი WebView2 სჭირდება. თითო დოკუმენტს ორი worker აქვს, ერთი კითხულობს, მეორე ხატავს, და preview-ს შეცვლისას ორივე წყდება. ფაილიდან ჯერ პირველი 1 MB იკითხება, მერე მხოლოდ ის ნაწილები, რომლებიც გვერდს სჭირდება. ჯერ პირველი გვერდი იხატება, დანარჩენი მიახლოებისას (TanStack Virtual). cmap-ები, Symbol და Dingbats ფონტები, ICC, JBIG2 და JPEG 2000 დეკოდერები `dist/pdfjs`-შია (1.9 MB, `vite.config.ts`). ვიდეოსა და აუდიოს WebView2-ის player უკრავს; HEVC-ის სურათს Windows-ის extension სჭირდება, უმისოდ მხოლოდ ხმა უკრავს.
+
+\#70-ის გაზომვა (15.12.2026, optimized build, საკუთარი ნიმუშები): პირველი გვერდი 199 MB-იან სკანზე 0.8 წმ, 60 000 ხაზიან A1 ნახაზზე 0.7 წმ, 150 000 ხაზზე 1.1 წმ; ნახაზებზე main thread-ის 50 ms-ზე გრძელი task არ ყოფილა. 400 000 ცალკე ხაზზე (3.5 წმ) pdf.js ხატვის ბრძანებებს worker-ებს შორის main thread-ით გადასცემს და ინტერფეისი ცალკეულ მომენტში 180 ms-მდე ყოვნდება.
+
 ## IPC კონტრაქტი
 
 UI და ბირთვი ოთხი გზით უკავშირდებიან ერთმანეთს. ყველა ტიპი Rust-იდან გენერირდება (`src/ipc/bindings.ts`, tauri-specta), და CI ამოწმებს, რომ ფაილი განახლებულია.
@@ -578,9 +584,9 @@ Jerry-ს შეცდომამ ფაილი არასოდეს უ�
 ### უსაფრთხოება
 
 - Tauri capabilities: WebView-ს მხოლოდ Jerry-ის ბრძანებები აქვს. `fs`, `shell` და `http` plugin-ები არ გამოიყენება. Jerry-ის მოვლენების მოსასმენად გვერდს `core:event:allow-listen` და `core:event:allow-unlisten` აქვს.
-- CSP: მხოლოდ `self`, `icon:`, `thumb:` და asset protocol. `eval`, inline script და გარე მისამართები აკრძალულია.
+- CSP: მხოლოდ `self`, `icon:`, `thumb:` და asset protocol. `eval`, inline script და გარე მისამართები აკრძალულია. pdf.js-ის worker-ები `self`-იდანაა, ამიტომ `worker-src` საჭირო არ არის. Tauri CSP-ს მხოლოდ HTML-ს ადებს: worker მას არ იღებს, ამიტომ `/pdfjs/`-ს და wasm-ს ის კითხულობს, გვერდი კი ვერა.
 - DevTools მხოლოდ dev build-შია.
-- ფაილის შიგთავსი script-ს ვერ გაუშვებს: SVG მხოლოდ `<img>`-ით, Markdown raw HTML-ის გარეშე, pdf.js `isEvalSupported: false`-ით.
+- ფაილის შიგთავსი script-ს ვერ გაუშვებს: SVG მხოლოდ `<img>`-ით, Markdown raw HTML-ის გარეშე, pdf.js `isEvalSupported: false`-ით. pdf.js 6-დან `eval` კოდში აღარ არის და ეს option აღარაფერს ცვლის; ამას ტესტი ამოწმებს (`pdf.test.ts`). PDF-ის script-ების ძრავა (`pdf.sandbox`, quickjs) build-ში არ შედის.
 - ქსელი მხოლოდ განახლების შემოწმებისთვისაა (გამორთვადი). ტელემეტრია არ არის.
 - უფლებები: მანიფესტში `asInvoker`; Jerry admin-ს არასოდეს ითხოვს.
 
