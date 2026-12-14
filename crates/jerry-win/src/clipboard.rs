@@ -11,6 +11,7 @@
 //!   Once Jerry has queued the move of a cut, it says so with "Paste Succeeded" and empties the
 //!   clipboard, as Explorer does ([`finish_cut`]). Jerry moves the files itself, so it never asks
 //!   the source to delete anything, and as a source it never deletes on what a target writes back.
+//! - Without files, Paste saves an image or text as a file ([`paste_as`](crate::paste_as)).
 //! - Jerry's own window hears every change ([`watch`]). Once the clipboard no longer holds Jerry's
 //!   files, Jerry's cut is over ([`cut_paths`] is empty): its rows stop showing dimmed.
 //! - At exit, [`flush`] keeps Jerry's files on the clipboard: without `OleFlushClipboard` it is
@@ -36,14 +37,15 @@ use windows::Win32::System::DataExchange::{
     IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
 };
 use windows::Win32::System::Ole::{
-    CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, OleFlushClipboard,
-    OleGetClipboard, OleSetClipboard,
+    CF_DIBV5, CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE,
+    OleFlushClipboard, OleGetClipboard, OleSetClipboard,
 };
 use windows::Win32::UI::Shell::{CFSTR_PASTESUCCEEDED, CFSTR_PREFERREDDROPEFFECT};
-use windows::core::{HRESULT, Interface};
+use windows::core::{HRESULT, Interface, PCWSTR, w};
 
 use crate::data_object::{
-    dword, files as files_data_object, free, global_copy, hdrop_paths, hglobal_format, set_dword,
+    dword, files as files_data_object, free, global_copy, hdrop_paths, hglobal_format,
+    registered_format, set_dword,
 };
 use crate::main_thread::message_window;
 
@@ -53,6 +55,20 @@ const OPEN_RETRY: Duration = Duration::from_millis(10);
 
 /// `CLIPBRD_E_CANT_OPEN`: another program has the clipboard open.
 const CANT_OPEN: HRESULT = HRESULT(0x8004_00D0_u32 as i32);
+
+/// The registered format programs put a PNG under, next to the bitmap Windows makes others from.
+pub(crate) const PNG: PCWSTR = w!("PNG");
+
+/// What Paste finds on the clipboard, by the formats there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Files (`CF_HDROP`): Paste copies or moves them.
+    Files,
+    /// Text: Paste saves it as a file ([`paste_as`](crate::paste_as)).
+    Text,
+    /// An image: Paste saves it as a file.
+    Image,
+}
 
 /// Copy or Cut, as "Preferred DropEffect" says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,25 +126,9 @@ fn cut() -> MutexGuard<'static, Vec<PathBuf>> {
 /// Puts `text` on the clipboard as Unicode text, its UTF-16 exactly as it is (a path with a name
 /// that isn't valid Unicode keeps it). Main thread only (see the module docs).
 pub fn set_text(text: &OsStr) -> Result<(), JerryError> {
-    let Some(owner) = message_window() else {
-        tracing::error!("clipboard used before main_thread::init");
-        return Err(JerryError::internal());
-    };
     let units: Vec<u16> = text.encode_wide().chain([0]).collect();
+    let _open = Open::new()?;
     let memory = global_copy(bytes_of(&units))?;
-    let mut opened = Err(JerryError::internal());
-    for _ in 0..OPEN_TRIES {
-        // SAFETY: Jerry's own window, alive for the life of the process.
-        opened = unsafe { OpenClipboard(Some(owner)) }.map_err(JerryError::from);
-        if opened.is_ok() {
-            break;
-        }
-        std::thread::sleep(OPEN_RETRY);
-    }
-    if let Err(error) = opened {
-        free(memory);
-        return Err(error);
-    }
     // SAFETY: the clipboard is open for this thread, with Jerry's window as its owner.
     let set = unsafe { EmptyClipboard() }
         // SAFETY: `memory` holds NUL-terminated UTF-16; on success the clipboard owns it.
@@ -136,11 +136,39 @@ pub fn set_text(text: &OsStr) -> Result<(), JerryError> {
     if set.is_err() {
         free(memory);
     }
-    // SAFETY: closes the clipboard this thread opened above.
-    if let Err(error) = unsafe { CloseClipboard() } {
-        tracing::warn!(%error, "couldn't close the clipboard");
-    }
     set.map(|_| ()).map_err(JerryError::from)
+}
+
+/// The clipboard, open for this thread (the main one) with Jerry's window as its owner, and closed
+/// on drop.
+pub(crate) struct Open(());
+
+impl Open {
+    pub(crate) fn new() -> Result<Self, JerryError> {
+        let Some(owner) = message_window() else {
+            tracing::error!("clipboard used before main_thread::init");
+            return Err(JerryError::internal());
+        };
+        let mut opened = Err(JerryError::internal());
+        for _ in 0..OPEN_TRIES {
+            // SAFETY: Jerry's own window, alive for the life of the process.
+            opened = unsafe { OpenClipboard(Some(owner)) }.map_err(JerryError::from);
+            if opened.is_ok() {
+                break;
+            }
+            std::thread::sleep(OPEN_RETRY);
+        }
+        opened.map(|()| Self(()))
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        // SAFETY: closes the clipboard this thread opened in `new`.
+        if let Err(error) = unsafe { CloseClipboard() } {
+            tracing::warn!(%error, "couldn't close the clipboard");
+        }
+    }
 }
 
 /// Copy (Ctrl+C) or Cut (Ctrl+X): puts `paths` (core's, `\\?\` long paths welcome) on the
@@ -187,11 +215,25 @@ pub fn has_cut() -> bool {
     !cut().is_empty()
 }
 
-/// Whether the clipboard holds files to paste (`CF_HDROP`), whoever put them there: the context
-/// menu grays out Paste without them, as Explorer does. Any thread; the clipboard stays closed.
-pub fn has_files() -> bool {
-    // SAFETY: a plain query of the clipboard's formats.
-    unsafe { IsClipboardFormatAvailable(u32::from(CF_HDROP.0)) }.is_ok()
+/// What Paste would find on the clipboard, whoever put it there: the context menu says so, and
+/// grays Paste out without any of it. Files go first, as in Explorer. With text and an image it is
+/// text: programs that offer both, such as Excel, copied text, and the image is how it looked. Any
+/// thread; the clipboard stays closed, so blank text next to an image counts as text here, though
+/// [`paste_as::read`](crate::paste_as::read) takes the image then.
+pub fn kind() -> Option<Kind> {
+    let has = |format: u16| {
+        // SAFETY: a plain query of the clipboard's formats.
+        unsafe { IsClipboardFormatAvailable(u32::from(format)) }.is_ok()
+    };
+    if has(CF_HDROP.0) {
+        Some(Kind::Files)
+    } else if has(CF_UNICODETEXT.0) {
+        Some(Kind::Text)
+    } else if has(CF_DIBV5.0) || registered_format(PNG).is_some_and(has) {
+        Some(Kind::Image)
+    } else {
+        None
+    }
 }
 
 /// Reads the files on the clipboard, whoever put them there. `None` when it holds no files (text,
