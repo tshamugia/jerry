@@ -72,17 +72,20 @@ fn copy(sources: &[&Path], destination: &Path) -> Result<Summary, JerryError> {
 }
 
 /// No Recycle Bin: what Replace would replace stays, and the user is asked again.
-fn keep(path: &Path) -> Result<(), JerryError> {
+fn keep(path: &Path) -> Result<Option<PathBuf>, JerryError> {
     Err(JerryError::new(ErrorCode::NoRecycleBin).at(path))
 }
 
 /// A Recycle Bin that is a folder of the test's, so that what goes there can be looked at.
-fn bin_in(folder: &Path) -> impl Fn(&Path) -> Result<(), JerryError> + Send + Sync + use<> {
+fn bin_in(
+    folder: &Path,
+) -> impl Fn(&Path) -> Result<Option<PathBuf>, JerryError> + Send + Sync + use<> {
     fs::create_dir_all(folder).expect("mkdir");
     let folder = folder.to_owned();
     move |path: &Path| {
-        let name = path.file_name().expect("a name");
-        fs::rename(path, folder.join(name)).map_err(|error| JerryError::from(error).at(path))
+        let in_bin = folder.join(path.file_name().expect("a name"));
+        fs::rename(path, &in_bin).map_err(|error| JerryError::from(error).at(path))?;
+        Ok(Some(in_bin))
     }
 }
 

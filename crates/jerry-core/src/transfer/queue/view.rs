@@ -29,6 +29,8 @@ pub struct TransferJob {
     pub sources: u32,
     /// The folder it goes into, as display text.
     pub destination: String,
+    /// It moves items back for an Undo or Redo, which says how it came out (`history:undone`).
+    pub undoing: bool,
     pub progress: TransferProgress,
 }
 
@@ -136,6 +138,9 @@ pub struct TransferEnded {
     #[specta(type = f64)]
     pub skipped: u64,
     pub failed: Vec<TransferFailure>,
+    /// The operation it is to Undo: what `undo` takes. Null if it changed nothing, or was itself
+    /// an Undo or Redo.
+    pub history: Option<u32>,
 }
 
 /// An item that couldn't be copied or moved. `transfer_retry_failed` tries these again.

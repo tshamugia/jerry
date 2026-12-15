@@ -46,6 +46,7 @@ use specta::Type;
 
 use crate::delete::{Item, Tally};
 use crate::error::JerryError;
+use crate::history::Steps;
 
 /// What a job does with its sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -65,7 +66,8 @@ pub struct Job {
     /// The folder they go into, as a long path. It must exist.
     pub destination: PathBuf,
     /// The names the sources get there, one for each in order: Duplicate's `name (copy).ext`
-    /// ([`conflict::copy_name`]). Empty: they keep their own.
+    /// ([`conflict::copy_name`]), or for Undo, which moves each item back where it was, its path
+    /// from the destination (`sub\name.ext`; that folder must exist). Empty: they keep their own.
     pub names: Vec<OsString>,
 }
 
@@ -170,6 +172,8 @@ pub struct Summary {
     /// Files and links left where they were because their name was taken (Skip).
     pub skipped: u64,
     pub failed: Vec<Failure>,
+    /// What it did to the files, for Undo: the names they really got, and only what it made.
+    pub steps: Steps,
     kind: Kind,
     destination: PathBuf,
     options: Options,
@@ -186,13 +190,24 @@ pub struct Summary {
 /// How a job goes about its work. Only tests change this, because a test machine may have only
 /// one volume.
 #[derive(Debug, Clone, Copy)]
-struct Options {
+pub(crate) struct Options {
     /// Move within a volume by renaming. Off, a move copies and deletes as across volumes.
     rename: bool,
     /// What renames.
     mover: fn(&Path, &Path) -> windows::core::Result<()>,
     /// What copies a file.
     copier: copy::Copier,
+}
+
+#[cfg(test)]
+impl Options {
+    /// The real thing, but for what renames.
+    pub(crate) fn renaming_with(mover: fn(&Path, &Path) -> windows::core::Result<()>) -> Self {
+        Self {
+            mover,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for Options {
@@ -225,7 +240,7 @@ pub fn run(
     run_with(job, Options::default(), control, bin, &mut observer)
 }
 
-fn run_with(
+pub(crate) fn run_with(
     job: &Job,
     options: Options,
     control: &Control,

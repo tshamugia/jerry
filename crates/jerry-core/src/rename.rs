@@ -38,7 +38,8 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf, JerryError> {
     match move_file(path, &target) {
         Ok(()) => Ok(target),
         Err(error) if is_taken(&error) && same_ignoring_case(current, OsStr::new(name)) => {
-            through_temporary(path, &target)
+            through_temporary(path, &target)?;
+            Ok(target)
         }
         Err(error) if is_taken(&error) => Err(JerryError::new(ErrorCode::InvalidName).at(&target)),
         Err(error) => Err(JerryError::from(error).at(path)),
@@ -48,13 +49,13 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf, JerryError> {
 /// A change of case the file system refused as a rename onto an existing name (some network
 /// shares): through a temporary name next to it. If the second step fails, the item gets its
 /// old name back.
-fn through_temporary(path: &Path, target: &Path) -> Result<PathBuf, JerryError> {
+fn through_temporary(path: &Path, target: &Path) -> Result<(), JerryError> {
     let mut temporary = OsString::from(target.as_os_str());
     temporary.push(format!(".{}~jerry-rename", std::process::id()));
     let temporary = PathBuf::from(temporary);
     move_file(path, &temporary).map_err(|error| JerryError::from(error).at(path))?;
     match move_file(&temporary, target) {
-        Ok(()) => Ok(target.to_path_buf()),
+        Ok(()) => Ok(()),
         Err(error) => {
             if let Err(back) = move_file(&temporary, path) {
                 tracing::error!(%back, "a case-only rename couldn't restore the old name");
@@ -62,6 +63,26 @@ fn through_temporary(path: &Path, target: &Path) -> Result<PathBuf, JerryError> 
             Err(JerryError::from(error).at(path))
         }
     }
+}
+
+/// Gives the item at `path` back the name it had before a change of case only, `target`, where
+/// the file system refused that in one step. None if the two differ in more than case.
+pub(crate) fn change_case(path: &Path, target: &Path) -> Option<Result<(), JerryError>> {
+    let (from, to) = (path.file_name()?, target.file_name()?);
+    (path.parent() == target.parent() && same_ignoring_case(from, to))
+        .then(|| through_temporary(path, target))
+}
+
+/// Moves `from` to `to`, both long paths on one volume. Never replaces: fails with `InvalidName`
+/// if the name is taken. Undo takes an item back out of the Recycle Bin with it (`jerry_win`).
+pub fn put_back(from: &Path, to: &Path) -> Result<(), JerryError> {
+    move_file(from, to).map_err(|error| {
+        if is_taken(&error) {
+            JerryError::new(ErrorCode::InvalidName).at(to)
+        } else {
+            JerryError::from(error).at(to)
+        }
+    })
 }
 
 /// `MoveFileExW` without replacing: a name that is taken fails with `ERROR_ALREADY_EXISTS`.

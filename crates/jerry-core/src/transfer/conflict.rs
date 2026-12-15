@@ -103,13 +103,14 @@ pub struct Conflict<'a> {
 /// Where a file that Replace replaces goes: Windows' Recycle Bin, which `jerry_win` sends it to
 /// (core doesn't call the Shell, CLAUDE.md), or a fake in tests.
 pub trait Bin: Send + Sync {
-    /// Sends the file or link at `path` to the Recycle Bin. Fails with
-    /// [`ErrorCode::NoRecycleBin`], leaving it where it is, where none can take it.
-    fn recycle(&self, path: &Path) -> Result<(), JerryError>;
+    /// Sends the file or link at `path` to the Recycle Bin and returns where it is there, if that
+    /// is known, for Undo. Fails with [`ErrorCode::NoRecycleBin`], leaving it where it is, where
+    /// none can take it.
+    fn recycle(&self, path: &Path) -> Result<Option<PathBuf>, JerryError>;
 }
 
-impl<F: Fn(&Path) -> Result<(), JerryError> + Send + Sync> Bin for F {
-    fn recycle(&self, path: &Path) -> Result<(), JerryError> {
+impl<F: Fn(&Path) -> Result<Option<PathBuf>, JerryError> + Send + Sync> Bin for F {
+    fn recycle(&self, path: &Path) -> Result<Option<PathBuf>, JerryError> {
         self(path)
     }
 }

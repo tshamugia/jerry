@@ -29,6 +29,7 @@ mod walk;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+pub(crate) use query::fold;
 pub use query::{DateRange, FileType, SearchItems, SearchQuery, SizeRange};
 pub use saved::{DateFilter, SavedSearch};
 pub(crate) use walk::{in_scope, is_link, join, read_folder};

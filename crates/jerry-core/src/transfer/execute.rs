@@ -22,6 +22,7 @@ use super::speed::Speed;
 use super::{Bin, Event, Failure, Kind, Progress, Status, Summary, Turn};
 use crate::delete::{Item, children, probe, remove};
 use crate::error::{ErrorCode, JerryError};
+use crate::history::{Dates, Print, Steps};
 use crate::rename::is_taken;
 use crate::volume::missing_or_gone;
 
@@ -106,6 +107,7 @@ pub(super) fn execute(
             bytes: 0,
             skipped: 0,
             failed: Vec::new(),
+            steps: Steps::new(),
             kind: plan.kind,
             destination: turn.destination.to_owned(),
             options: turn.options,
@@ -277,8 +279,12 @@ impl Run<'_, '_> {
     /// safety rule 3). Where it can't, the user is asked again, and Replace then deletes it for
     /// good (rule 5).
     fn make_room(&mut self, item: &Item, target: &Path) -> Result<Room, JerryError> {
+        let was = Print::of(target);
         match self.bin.recycle(target) {
-            Ok(()) => return Ok(Room::Made),
+            Ok(in_bin) => {
+                self.summary.steps.recycled(target, was, in_bin, true);
+                return Ok(Room::Made);
+            }
             Err(error) if error.code == ErrorCode::NoRecycleBin => {}
             // It went meanwhile.
             Err(error) if error.code == ErrorCode::NotFound => return Ok(Room::Made),
@@ -354,8 +360,12 @@ impl Run<'_, '_> {
         merging: bool,
         steps: &mut VecDeque<Step>,
     ) -> Option<Status> {
+        let was = Print::of(&item.path);
         let result = match (self.mover)(&item.path, &target) {
-            Ok(()) => Ok(Outcome::Done),
+            Ok(()) => {
+                self.summary.steps.moved(&item.path, was, &target);
+                Ok(Outcome::Done)
+            }
             // The paths looked like one volume, but a junction on the way leads to another.
             Err(error) if WIN32_ERROR::from_error(&error) == Some(ERROR_NOT_SAME_DEVICE) => {
                 return self.fall_back_to_copying(plan, item, target);
@@ -434,14 +444,17 @@ impl Run<'_, '_> {
     }
 
     /// Moves `item` to `target` by renaming, which never replaces anything.
-    fn move_to(&self, item: &Item, target: &Path) -> Result<(), JerryError> {
+    fn move_to(&mut self, item: &Item, target: &Path) -> Result<(), JerryError> {
+        let was = Print::of(&item.path);
         (self.mover)(&item.path, target).map_err(|error| {
             if is_taken(&error) {
                 JerryError::new(ErrorCode::InvalidName).at(target)
             } else {
                 JerryError::from(error).at(&item.path)
             }
-        })
+        })?;
+        self.summary.steps.moved(&item.path, was, target);
+        Ok(())
     }
 
     /// Adds to the plan what a rename turned out not to be able to do.
@@ -477,12 +490,17 @@ impl Run<'_, '_> {
         let mut removals = std::mem::take(&mut plan.removals).into_iter();
         while let Some((item, target)) = removals.next() {
             let stop = self.gate().or_else(|| {
+                let (was, dates) = (Print::of(&item.path), Dates::of(&item.path));
                 let failure = match remove_copied_source(&item, &target) {
                     Ok(()) => {
                         if is_folder(&item) {
                             self.summary.folders += 1;
+                            self.summary
+                                .steps
+                                .removed(&item.path, true, was, dates, true);
                         } else {
                             self.summary.files += 1;
+                            self.summary.steps.moved(&item.path, was, &target);
                         }
                         self.advance(&item.path, 0);
                         return None;
@@ -639,6 +657,9 @@ impl Run<'_, '_> {
         }
         stamps.insert(index, source);
         self.summary.folders += 1;
+        let entry = &entries[index];
+        let origin = (self.kind == Kind::Move).then_some(entry.item.path.as_path());
+        self.summary.steps.made_folder(&entry.target, origin, false);
         Ok(Outcome::Done)
     }
 
@@ -681,18 +702,28 @@ impl Run<'_, '_> {
             (0, None)
         } else {
             let written = self.copy_entry(entry, &target).map_err(not_copied)?;
-            if self.place(&entry.item, &written, target, replace)? == Outcome::Skipped {
-                return Ok(Outcome::Skipped);
+            match self.place(&entry.item, &written, target, replace)? {
+                Some(placed) => target = placed,
+                None => return Ok(Outcome::Skipped),
             }
             (written.source.size, Some(written.source))
         };
         if self.kind == Kind::Move {
             // Only now: the copy is complete, on the disk, and has been checked. If the user was
             // asked meanwhile, the source may have changed since.
-            if let Some(source) = &source {
-                check_unchanged(&entry.item.path, source).map_err(|error| (error, true))?;
+            let was = Print::of(&entry.item.path);
+            let removed = source
+                .as_ref()
+                .map_or(Ok(()), |source| check_unchanged(&entry.item.path, source))
+                .and_then(|()| patiently(|| remove(&entry.item)));
+            if let Err(error) = removed {
+                // So far it is a copy.
+                self.summary.steps.added(&target, false);
+                return Err((error, true));
             }
-            patiently(|| remove(&entry.item)).map_err(|error| (error, true))?;
+            self.summary.steps.moved(&entry.item.path, was, &target);
+        } else {
+            self.summary.steps.added(&target, false);
         }
         self.summary.files += 1;
         self.summary.bytes += bytes;
@@ -700,14 +731,15 @@ impl Run<'_, '_> {
     }
 
     /// Gives a finished copy its name, `target`, making room first if it replaces what is there.
-    /// The temporary file goes if it doesn't get a name.
+    /// Returns the name it got, None if the user chose Skip after all. The temporary file goes if
+    /// it doesn't get a name.
     fn place(
         &mut self,
         item: &Item,
         written: &Written,
         mut target: PathBuf,
         replace: bool,
-    ) -> Result<Outcome, (JerryError, bool)> {
+    ) -> Result<Option<PathBuf>, (JerryError, bool)> {
         if replace {
             let room = self
                 .make_room(item, &target)
@@ -717,7 +749,7 @@ impl Run<'_, '_> {
                 Room::Rename(free) => target = free,
                 Room::Skip => {
                     discard(&written.part);
-                    return Ok(Outcome::Skipped);
+                    return Ok(None);
                 }
             }
         }
@@ -725,7 +757,7 @@ impl Run<'_, '_> {
             discard(&written.part);
             (error, false)
         })?;
-        Ok(Outcome::Done)
+        Ok(Some(target))
     }
 
     fn copy_entry(&mut self, entry: &Entry, target: &Path) -> Result<Written, JerryError> {
@@ -816,6 +848,7 @@ impl Run<'_, '_> {
             && !entry.merge
             && std::fs::remove_dir(&entry.target).is_ok()
         {
+            self.summary.steps.unmade(&entry.target);
             return;
         }
         if let Some(source) = stamps.get(&index) {
@@ -826,13 +859,24 @@ impl Run<'_, '_> {
         }
         if !finished {
             self.summary.leftovers.push(entry.item);
-        } else if let Err(error) = remove(&entry.item) {
-            self.fail(Failure {
+            return;
+        }
+        // As it was before anything moved out of it.
+        let dates = stamps
+            .get(&index)
+            .map_or_else(|| Dates::of(&entry.item.path), dates);
+        let was = Print::of(&entry.item.path);
+        match remove(&entry.item) {
+            Ok(()) => self
+                .summary
+                .steps
+                .removed(&entry.item.path, true, was, dates, true),
+            Err(error) => self.fail(Failure {
                 source: entry.item.path,
                 target: entry.target,
                 error,
                 copied: true,
-            });
+            }),
         }
     }
 
@@ -840,9 +884,16 @@ impl Run<'_, '_> {
     fn remove_if_empty(&mut self, item: Item) {
         match children(&item.path) {
             Ok(inside) if inside.is_empty() => {
-                if let Err(error) = remove(&item) {
-                    tracing::warn!(%error, "can't remove an emptied source folder");
-                    self.summary.leftovers.push(item);
+                let (was, dates) = (Print::of(&item.path), Dates::of(&item.path));
+                match remove(&item) {
+                    Ok(()) => self
+                        .summary
+                        .steps
+                        .removed(&item.path, true, was, dates, true),
+                    Err(error) => {
+                        tracing::warn!(%error, "can't remove an emptied source folder");
+                        self.summary.leftovers.push(item);
+                    }
                 }
             }
             Ok(_) => self.summary.leftovers.push(item),
@@ -874,6 +925,14 @@ fn newer(source: &Path, target: &Path) -> bool {
     match (stamp(source), stamp(target)) {
         (Ok(source), Ok(target)) => ticks(&source.written) > ticks(&target.written),
         _ => false,
+    }
+}
+
+fn dates(stamp: &Stamp) -> Dates {
+    Dates {
+        attributes: stamp.attributes,
+        created: ticks(&stamp.created),
+        modified: ticks(&stamp.written),
     }
 }
 
