@@ -24,15 +24,18 @@ export function Toasts({ children }: { children?: ReactNode }) {
         >
           <ToneIcon tone={toast.tone ?? "info"} />
           <div className="flex min-w-0 flex-1 flex-col gap-px">
-            <span className="truncate">
-              <span className="font-semibold">{toast.title}</span>
+            {/* A long title gives way to its action. */}
+            <span className="flex min-w-0 whitespace-pre">
+              <span className="truncate font-semibold" title={toast.title}>
+                {toast.title}
+              </span>
               {toast.action && (
                 <>
                   {" · "}
                   <button
                     type="button"
                     onClick={() => runToastAction(toast.id)}
-                    className="rounded-ctrl font-semibold text-accent-text hover:underline"
+                    className="shrink-0 rounded-ctrl font-semibold text-accent-text hover:underline"
                   >
                     {toast.action.label}
                   </button>

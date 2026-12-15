@@ -2,6 +2,7 @@ import { events, subscribe, type TransferEnded, type TransferJob } from "../../i
 import { showToast, type Toast } from "../../stores/toasts";
 import { useTransfers } from "../../stores/transfers";
 import { strings } from "../../strings";
+import { offered, undoAction } from "../history/history";
 
 const t = strings.transfers.toast;
 
@@ -10,23 +11,25 @@ const ROUTE_PARTS = 4;
 
 /**
  * The toast for a job that ended (#53, design: «Toast»): "Copied 12 files", and "to …" where it
- * went. Only for a job that did everything asked of it: one with failed items leaves a summary in
- * the panel, one cancelled or that couldn't start says nothing here. Undo (#56) will add its
- * action; until then the toast has none.
+ * went, with Undo for what it did. Only for a job that did everything asked of it: one with failed
+ * items leaves a summary in the panel, one cancelled or that couldn't start says nothing here. A
+ * job that puts items back for an Undo has that Undo's toast (`features/history`).
  */
 export function finishedToast(
   ended: TransferEnded,
   job: TransferJob | undefined,
 ): Omit<Toast, "id"> | undefined {
-  if (!job || ended.state.kind !== "done" || ended.failed.length > 0) {
+  if (!job || job.undoing || ended.state.kind !== "done" || ended.failed.length > 0) {
     return undefined;
   }
   const where = t.to(route(job.destination));
+  const action = undoAction(ended.history);
   return {
     tone: "success",
     title: t.title(job.kind, ended.files, ended.folders),
     detail: ended.skipped > 0 ? `${where} · ${t.skipped(ended.skipped)}` : where,
     detailHint: job.destination,
+    ...(action && { action }),
   };
 }
 
@@ -49,7 +52,10 @@ export function syncTransferToasts(): () => void {
     const job = useTransfers.getState().list.jobs.find((each) => each.id === ended.id);
     const toast = finishedToast(ended, job);
     if (toast) {
-      showToast(toast);
+      const shown = showToast(toast);
+      if (ended.history !== null) {
+        offered(ended.history, shown);
+      }
     }
   });
 }

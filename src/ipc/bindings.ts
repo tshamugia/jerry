@@ -314,6 +314,23 @@ export const commands = {
 	 */
 	conflictResolve: (job: number, answer: ConflictAnswer) => typedError<null, JerryError>(__TAURI_INVOKE("conflict_resolve", { job, answer })),
 	/**
+	 *  Takes back the last operation, or operation `id` (`TransferEnded::history`, `Undone::id`).
+	 *  Only what is still as the operation left it goes back; the rest stays, with a reason
+	 *  (`skips`). `forGood`: the user agreed to delete the copies the Recycle Bin can't take
+	 *  (`noRecycleBin`). A move back from another volume goes through the transfer queue: `queued`,
+	 *  and `history:undone` says what it came to.
+	 */
+	undo: (id: number | null, forGood: boolean) => typedError<UndoResult, JerryError>(__TAURI_INVOKE("undo", { id, forGood })),
+	/**  Does the last undone operation again, or undone operation `id`. As `undo` otherwise. */
+	redo: (id: number | null, forGood: boolean) => typedError<UndoResult, JerryError>(__TAURI_INVOKE("redo", { id, forGood })),
+	/**
+	 *  The user keeps what is left of operation `id` after `noRecycleBin`: the next `undo` (or, with
+	 *  `redo`, the next `redo`) goes on to the operation before it.
+	 */
+	historyLeave: (id: number, redo: boolean) => __TAURI_INVOKE<void>("history_leave", { id, redo }),
+	/**  What can be undone and redone now; `history:changed` brings every later state. */
+	historyState: () => __TAURI_INVOKE<HistoryState>("history_state"),
+	/**
 	 *  The drives as last read; `drives:changed` brings every later list. Keep the one with the
 	 *  highest `generation`.
 	 */
@@ -500,6 +517,8 @@ export const events = {
 	dndOver: makeEvent<DragOver, DragOver>("dnd:over"),
 	drivesChanged: makeEvent<DrivesChanged, DrivesChanged>("drives:changed"),
 	favoritesChanged: makeEvent<FavoritesChanged, FavoritesChanged>("favorites:changed"),
+	historyChanged: makeEvent<HistoryChanged, HistoryChanged>("history:changed"),
+	historyUndone: makeEvent<HistoryUndone, HistoryUndone>("history:undone"),
 	launchOpened: makeEvent<LaunchOpened, LaunchOpened>("launch:opened"),
 	networkPlacesChanged: makeEvent<NetworkPlacesChanged, NetworkPlacesChanged>("network-places:changed"),
 	recentFoldersChanged: makeEvent<RecentFoldersChanged, RecentFoldersChanged>("recent-folders:changed"),
@@ -977,6 +996,12 @@ export type FrameState = {
 	active: boolean,
 };
 
+/**
+ *  Sent to every window when what Undo or Redo would take back changes. Keep the one with the
+ *  highest `generation`.
+ */
+export type HistoryChanged = HistoryState;
+
 /**  A folder in a restored tab's history: as `ListingOpened` names it, and its focused entry. */
 export type HistoryFolder = {
 	/**  The folder as display text. */
@@ -992,6 +1017,34 @@ export type HistoryFolder = {
 	/**  The entry that had the focus when the tab left the folder, by name. */
 	focus: string | null,
 };
+
+/**  What an operation was, for the toast and the history panel (#57). */
+export type HistoryKind = "copy" | "move" | "rename" | 
+/**  To the Recycle Bin. */
+"delete" | "newFolder" | "newFile" | 
+/**  Shortcuts, from a drop with Alt. */
+"newShortcut" | 
+/**  Read-only and Hidden. */
+"attributes";
+
+/**  What Undo or Redo would take back next. */
+export type HistoryLabel = {
+	id: number,
+	kind: HistoryKind,
+	files: number,
+	folders: number,
+};
+
+/**  What can be undone and redone now; null when nothing can. */
+export type HistoryState = {
+	/**  The higher one is newer. */
+	generation: number,
+	undo: HistoryLabel | null,
+	redo: HistoryLabel | null,
+};
+
+/**  What an Undo or Redo did that went through the transfer queue, once that is done. */
+export type HistoryUndone = Undone;
 
 /**  Icon counters since start: whether rows are served from memory or need the Shell. */
 export type IconStats = {
@@ -1508,6 +1561,11 @@ export type TransferEnded = {
 	/**  Files and links left where they were because their name was taken (Skip). */
 	skipped: number,
 	failed: TransferFailure[],
+	/**
+	 *  The operation it is to Undo: what `undo` takes. Null if it changed nothing, or was itself
+	 *  an Undo or Redo.
+	 */
+	history: number | null,
 };
 
 /**  An item that couldn't be copied or moved. `transfer_retry_failed` tries these again. */
@@ -1535,6 +1593,8 @@ export type TransferJob = {
 	sources: number,
 	/**  The folder it goes into, as display text. */
 	destination: string,
+	/**  It moves items back for an Undo or Redo, which says how it came out (`history:undone`). */
+	undoing: boolean,
 	progress: TransferProgress,
 };
 
@@ -1615,6 +1675,61 @@ export type TransfersChanged = TransferList;
 
 /**  How far the running jobs have come, at most 10 times a second. */
 export type TransfersProgressed = TransferProgress[];
+
+/**  What came of asking for an Undo or a Redo. */
+export type UndoResult = 
+/**  There is nothing to take back. */
+{ kind: "nothing" } | { kind: "done"; undone: Undone } | 
+/**  The transfer queue moves the items back, and `history:undone` follows once it has. */
+{ kind: "queued" } | 
+/**  The transfer queue is still moving these very items back for an earlier Undo or Redo. */
+{ kind: "busy" };
+
+/**  An item Undo or Redo left as it is, and why. */
+export type UndoSkip = {
+	/**  Where it is, as display text. */
+	path: string,
+	reason: UndoSkipReason,
+};
+
+/**  Why an item wasn't put back. */
+export type UndoSkipReason = 
+/**  It isn't what the operation left: another item has its name, or it was written to. */
+{ kind: "changed" } | 
+/**  It isn't there any more. */
+{ kind: "gone" } | 
+/**  Another item has the name it had before. */
+{ kind: "nameTaken" } | 
+/**  A folder that was made has something in it now. */
+{ kind: "notEmpty" } | 
+/**  It isn't in the Recycle Bin any more. */
+{ kind: "notInBin" } | 
+/**  The Recycle Bin can't take it: Undo can only delete it for good. */
+{ kind: "noRecycleBin" } | 
+/**  The file system gave it no identity, so whether it changed can't be told. */
+{ kind: "unknown" } | 
+/**  The transfer that was moving it back didn't. */
+{ kind: "notMoved" } | 
+/**  Windows refused. */
+{ kind: "failed"; error: JerryError };
+
+/**  What an Undo or a Redo did. */
+export type Undone = {
+	/**  The operation, by the id `undo` and `redo` take. */
+	id: number,
+	/**  It was a Redo. */
+	redo: boolean,
+	kind: HistoryKind,
+	/**  What was put back. */
+	files: number,
+	folders: number,
+	/**  How many items stay as they are. */
+	skipped: number,
+	/**  The first of them, with why. */
+	skips: UndoSkip[],
+	/**  How many of them the Recycle Bin can't take: Undo again, with `forGood`, deletes them. */
+	noRecycleBin: number,
+};
 
 /**  Sent to every window when the offer changes; `None` when there is none any more. */
 export type UpdateChanged = UpdateOffer | null;

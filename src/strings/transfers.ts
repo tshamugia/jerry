@@ -185,7 +185,7 @@ const toast = {
   to: (route: string) => `to ${route}`,
   /** Items left where they were because their name was taken there (Skip). */
   skipped: (count: number) => `${integer.format(count)} skipped`,
-  /** Puts it back (#56). */
+  /** Puts it back. */
   undo: "Undo",
 };
 

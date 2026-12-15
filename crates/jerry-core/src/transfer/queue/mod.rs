@@ -51,6 +51,7 @@ use super::{Answer, Bin, Conflict, Control, Event, Failure, Job, Phase, Resume, 
 use crate::delete::Tally;
 use crate::drives::quiet_errors;
 use crate::error::{ErrorCode, JerryError, display_path, name_holders};
+use crate::history::Steps;
 use crate::job::run_job;
 use crate::listing::filetime_to_unix_ms;
 use crate::volume::{self, Lane, same_root};
@@ -81,10 +82,14 @@ pub enum Notice {
     Jobs(TransferList),
     /// How far the running jobs have come, at most every [`PROGRESS_EVERY`].
     Progress(Vec<TransferProgress>),
-    /// A job ended: what the UI hears, and the job itself (what it was asked to do).
+    /// A job ended: what the UI hears, the job itself (what it was asked to do), and what it did
+    /// to the files since it last ended, Retry and Resume included, for Undo.
     Ended {
         ended: Box<TransferEnded>,
         job: Arc<Job>,
+        steps: Steps,
+        /// The Undo or Redo it is a part of ([`Queue::enqueue_undoing`]).
+        undoing: Option<u32>,
     },
 }
 
@@ -111,7 +116,7 @@ pub(crate) struct NoShell;
 
 #[cfg(test)]
 impl Bin for NoShell {
-    fn recycle(&self, path: &Path) -> Result<(), JerryError> {
+    fn recycle(&self, path: &Path) -> Result<Option<PathBuf>, JerryError> {
         Err(JerryError::new(ErrorCode::NoRecycleBin).at(path))
     }
 }
@@ -251,6 +256,10 @@ struct Entry {
     record: Option<i64>,
     /// The temporary file of the last file it began, while that may still be there.
     part: Option<PathBuf>,
+    /// What its turns did to the files, until it ends.
+    steps: Steps,
+    /// The Undo or Redo it is a part of.
+    undoing: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -480,12 +489,13 @@ impl Entry {
             source: self.source.clone(),
             sources: self.job.sources.len() as u32,
             destination: self.destination.clone(),
+            undoing: self.undoing.is_some(),
             progress: self.progress(),
         }
     }
 
-    /// What to tell the UI as this job ends.
-    fn ending(&self, failed: &[Failure]) -> Notice {
+    /// What to tell the UI as this job ends, and what it did.
+    fn ending(&mut self, failed: &[Failure]) -> Notice {
         let finished = self.meter.finished;
         let ended = Box::new(TransferEnded {
             id: self.id,
@@ -503,10 +513,13 @@ impl Entry {
                     copied: failure.copied,
                 })
                 .collect(),
+            history: None,
         });
         Notice::Ended {
             ended,
             job: Arc::clone(&self.job),
+            steps: std::mem::take(&mut self.steps),
+            undoing: self.undoing,
         }
     }
 
@@ -669,8 +682,19 @@ impl Queue {
     /// Puts `job` at the end of the queue and returns its id. Blocking IO: it asks which disk and
     /// volumes the job is on, and writes the job down.
     pub fn enqueue(&self, job: Job) -> u32 {
+        self.add(job, None)
+    }
+
+    /// [`enqueue`](Self::enqueue) for a job that moves items back for Undo or Redo `undoing`: its
+    /// end says so ([`Notice::Ended`]). After a Jerry that stopped it goes on as any other move.
+    pub fn enqueue_undoing(&self, job: Job, undoing: u32) -> u32 {
+        self.add(job, Some(undoing))
+    }
+
+    fn add(&self, job: Job, undoing: Option<u32>) -> u32 {
         let record = self.0.journal.queued(&job);
         let mut entry = self.0.entry(job, record);
+        entry.undoing = undoing;
         let mut state = self.0.lock();
         entry.id = state.next_id;
         state.next_id += 1;
@@ -936,6 +960,8 @@ impl Shared {
             meter: Meter::new(),
             record,
             part: None,
+            steps: Steps::new(),
+            undoing: None,
         }
     }
 
@@ -1161,8 +1187,9 @@ impl Shared {
         let mut watch = false;
         let mut ended = Vec::new();
         match result {
-            Ok(summary) => {
+            Ok(mut summary) => {
                 entry.meter.take_summary(&summary);
+                entry.steps.append(std::mem::take(&mut summary.steps));
                 match summary.status.clone() {
                     Status::Interrupted(error) => {
                         watch = entry.wait(error, Next::Retry(Box::new(summary)));

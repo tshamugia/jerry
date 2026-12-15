@@ -13,6 +13,7 @@ pub mod drop;
 pub mod error;
 pub mod favorites;
 pub mod file_id;
+pub mod history;
 pub mod job;
 pub mod listing;
 pub mod name;

@@ -72,6 +72,7 @@ fn summary(status: Status, files: u64, failed: Vec<Failure>) -> Summary {
         bytes: files * 10,
         skipped: 0,
         failed,
+        steps: Steps::new(),
         kind: Kind::Copy,
         destination: PathBuf::from(r"\\?\C:\dest"),
         options: Options::default(),
@@ -850,7 +851,7 @@ fn retry_failed_tries_only_what_failed_and_only_if_something_did() {
 struct Holding;
 
 impl Bin for Holding {
-    fn recycle(&self, path: &Path) -> Result<(), JerryError> {
+    fn recycle(&self, path: &Path) -> Result<Option<PathBuf>, JerryError> {
         Err(JerryError::new(ErrorCode::NoRecycleBin).at(path))
     }
 }

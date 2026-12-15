@@ -421,7 +421,7 @@ pub(crate) fn set_attributes(path: &Path, attributes: u32) -> Result<(), JerryEr
 }
 
 /// Sets the given times of a file or folder.
-pub(super) fn set_times(
+pub(crate) fn set_times(
     path: &Path,
     created: Option<&FILETIME>,
     written: Option<&FILETIME>,

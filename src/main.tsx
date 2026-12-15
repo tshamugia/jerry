@@ -5,6 +5,7 @@ import { followAppearance } from "./app/appearance";
 import { syncClipboard } from "./features/clipboard/clipboard";
 import { reportLongTasks } from "./features/dev/longTasks";
 import { syncDrops } from "./features/drop/drop";
+import { syncHistory } from "./features/history/history";
 import { followLaunches } from "./features/session/instance";
 import { restoreSession } from "./features/session/restore";
 import { saveSession } from "./features/session/save";
@@ -46,6 +47,8 @@ syncTransfers();
 syncTransferToasts();
 // Windows' notifications as transfers end or stop while Jerry isn't in front (#62).
 syncTransferNotifications();
+// What Ctrl+Z and Ctrl+Y can take back (#56).
+syncHistory();
 void loadKeymap();
 createRoot(root).render(
   <StrictMode>

@@ -22,7 +22,14 @@
 //!   where it was, for the UI to ask whether to delete it for good (data safety rule 5).
 //!
 //! Nothing the Shell decides on its own is deleted for good. `PostDeleteItem` names each recycled
-//! item's place in the Recycle Bin (`$Recycle.Bin\<SID>\$R…`): Undo (#56) restores from it.
+//! item's place in the Recycle Bin (`$Recycle.Bin\<SID>\$R…`): Undo (#56) restores from it
+//! ([`restore`]).
+//!
+//! An item in the Recycle Bin is the item itself, renamed to `$R…` on its own volume, next to a
+//! small `$I…` file that records where it was. [`restore`] renames it back and removes that
+//! record, which is all Explorer's Restore does. It doesn't ask the Shell to (the `undelete` verb
+//! of the Recycle Bin's folder): that has to find the item among everything in the Recycle Bin,
+//! shows its own windows, and where the name is taken it asks to replace, which Undo never does.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -31,6 +38,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use jerry_core::path::long_path;
+use jerry_core::rename::put_back;
 use jerry_core::{ErrorCode, JerryError, volume};
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
@@ -39,7 +48,8 @@ use windows::Win32::UI::Shell::{
     COPYENGINE_E_RECYCLE_BIN_NOT_FOUND, COPYENGINE_E_REQUIRES_ELEVATION,
     COPYENGINE_E_SHARING_VIOLATION_SRC, COPYENGINE_E_USER_CANCELLED, FILEOPERATION_FLAGS,
     FOF_ALLOWUNDO, FOF_NO_UI, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation,
-    IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem,
+    IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem, SHCNE_CREATE,
+    SHCNE_DELETE, SHCNE_ID, SHCNE_MKDIR, SHCNE_RMDIR, SHCNF_PATHW, SHChangeNotify,
     SHCreateItemFromParsingName, SIGDN, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH,
     TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
@@ -106,6 +116,53 @@ pub fn recycle(paths: &[PathBuf]) -> Result<Vec<Outcome>, JerryError> {
             })
         })
         .collect())
+}
+
+/// Puts the item at `in_bin`, its place in the Recycle Bin as [`Outcome::Recycled`] said, back as
+/// `original` (a long path), whose folder must exist. Never replaces: fails with `InvalidName` if
+/// the name is taken. Doesn't need the Shell pool, but it is IO: run it in the background.
+pub fn restore(in_bin: &Path, original: &Path) -> Result<(), JerryError> {
+    let Some(record) = record_of(in_bin) else {
+        tracing::error!("asked to restore what isn't in the Recycle Bin");
+        return Err(JerryError::internal().at(in_bin));
+    };
+    let item = long_path(in_bin)?;
+    put_back(&item, original)?;
+    // Without the item the record shows nothing, but Windows keeps it until the next cleanup.
+    if let Err(error) = std::fs::remove_file(&record) {
+        tracing::warn!(%error, "the Recycle Bin's record of a restored item stays");
+    }
+    let folder = original.metadata().is_ok_and(|item| item.is_dir());
+    let (gone, came) = if folder {
+        (SHCNE_RMDIR, SHCNE_MKDIR)
+    } else {
+        (SHCNE_DELETE, SHCNE_CREATE)
+    };
+    announce(gone, in_bin);
+    announce(came, original);
+    Ok(())
+}
+
+/// The `$I…` file that records the item at `in_bin` (`$R…`). None if that isn't an item's place in
+/// a Recycle Bin.
+fn record_of(in_bin: &Path) -> Option<PathBuf> {
+    let name: Vec<u16> = in_bin.file_name()?.encode_wide().collect();
+    let bin = in_bin.parent()?.parent()?.file_name()?;
+    let rest = name.strip_prefix(&[u16::from(b'$'), u16::from(b'R')])?;
+    if !bin.eq_ignore_ascii_case("$Recycle.Bin") {
+        return None;
+    }
+    let mut record = OsString::from("$I");
+    record.push(OsString::from_wide(rest));
+    Some(in_bin.with_file_name(record))
+}
+
+/// Tells Explorer's windows, the Recycle Bin's too, of a change that went past the Shell.
+fn announce(event: SHCNE_ID, path: &Path) {
+    let wide = shell_path(path);
+    // SAFETY: with SHCNF_PATHW the first item is a NUL-terminated path, which outlives the call;
+    // the second isn't used.
+    unsafe { SHChangeNotify(event, SHCNF_PATHW, Some(wide.as_ptr().cast()), None) };
 }
 
 /// Whether `path` is on a hard disk. Elsewhere there is no Recycle Bin.
@@ -454,7 +511,7 @@ mod tests {
     use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
 
-    use jerry_core::path::long_path;
+    use jerry_core::file_id::file_id;
 
     use super::*;
     use crate::shell_pool::ShellPool;
@@ -561,6 +618,84 @@ mod tests {
             );
             empty_from_bin(in_bin);
         }
+    }
+
+    /// Recycles `paths` and returns where each is in the Recycle Bin.
+    fn in_bin(paths: &[PathBuf]) -> Vec<PathBuf> {
+        recycle_on_pool(paths.to_vec())
+            .into_iter()
+            .map(|outcome| match outcome {
+                Outcome::Recycled {
+                    in_bin: Some(in_bin),
+                } => in_bin,
+                outcome => panic!("not recycled: {outcome:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn restores_georgian_files_and_folders_to_where_they_were() {
+        let dir = temp();
+        let file = real(&dir).join("ნახაზი.dwg");
+        std::fs::write(&file, b"drawing").expect("write");
+        let folder = real(&dir).join("პროექტი");
+        std::fs::create_dir(&folder).expect("mkdir");
+        std::fs::write(folder.join("გეგმა.txt"), b"plan").expect("write");
+        let id = file_id(&file, false).expect("an ID");
+
+        let paths = [file.clone(), folder.clone()];
+        let places = in_bin(&paths);
+        assert!(!file.exists() && !folder.exists());
+        for (place, original) in places.iter().zip(&paths) {
+            restore(place, original).expect("restored");
+            assert!(!place.exists());
+            assert!(
+                !record_of(place).expect("a place in the bin").exists(),
+                "the Recycle Bin doesn't list it any more"
+            );
+        }
+        assert_eq!(std::fs::read(&file).expect("back"), b"drawing");
+        assert_eq!(file_id(&file, false).expect("an ID"), id, "the very file");
+        assert_eq!(
+            std::fs::read(folder.join("გეგმა.txt")).expect("back"),
+            b"plan"
+        );
+    }
+
+    #[test]
+    fn restoring_never_replaces_an_item_that_took_the_name() {
+        let dir = temp();
+        let file = real(&dir).join("ანგარიში.xlsx");
+        std::fs::write(&file, b"old").expect("write");
+        let places = in_bin(std::slice::from_ref(&file));
+        std::fs::write(&file, b"new").expect("write");
+        let error = restore(&places[0], &file).expect_err("the name is taken");
+        assert_eq!(error.code, ErrorCode::InvalidName);
+        assert_eq!(std::fs::read(&file).expect("still there"), b"new");
+        assert!(places[0].exists(), "it stays in the Recycle Bin");
+        empty_from_bin(&places[0]);
+        assert_eq!(
+            restore(&places[0], &real(&dir).join("x"))
+                .expect_err("emptied")
+                .code,
+            ErrorCode::NotFound
+        );
+    }
+
+    #[test]
+    fn only_a_place_in_the_recycle_bin_has_a_record() {
+        let record = |path: &str| record_of(Path::new(path));
+        assert_eq!(
+            record(r"C:\$Recycle.Bin\S-1-5-21\$RAB12CD.dwg"),
+            Some(PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21\$IAB12CD.dwg"))
+        );
+        assert_eq!(
+            record(r"\\?\D:\$RECYCLE.BIN\S-1-5-21\$RAB12CD"),
+            Some(PathBuf::from(r"\\?\D:\$RECYCLE.BIN\S-1-5-21\$IAB12CD"))
+        );
+        assert_eq!(record(r"C:\Work\S-1-5-21\$RAB12CD"), None);
+        assert_eq!(record(r"C:\$Recycle.Bin\S-1-5-21\desktop.ini"), None);
+        assert_eq!(record(r"C:\$RAB12CD"), None);
     }
 
     #[test]

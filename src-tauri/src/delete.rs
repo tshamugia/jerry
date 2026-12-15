@@ -11,9 +11,9 @@
 //! - `delete_permanently`: for good, Jerry's own recursive delete.
 //!
 //! Both deletes refuse a system folder unless the user confirmed it (`system`), whatever the UI
-//! asked. What went to the Recycle Bin is kept in memory for Undo (#56).
+//! asked. What went to the Recycle Bin can be undone (`history.rs`); a permanent delete can't.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -22,6 +22,7 @@ use jerry_core::delete::{
     Tally, delete_permanently as delete_for_good, measure, takes_system_folder,
 };
 use jerry_core::error::name_holders;
+use jerry_core::history::{History, Kind, Print, Steps};
 use jerry_core::{ErrorCode, JerryError};
 use jerry_win::holders::{HOLDER_TIMEOUT, holder};
 use jerry_win::recycle::{Outcome, RECYCLE_TIMEOUT, recycle};
@@ -33,9 +34,6 @@ use tauri::{AppHandle, Manager};
 
 use crate::jobs;
 use crate::listing::Listings;
-
-/// Deletes the Recycle Bin record keeps, newest last (PRD «Undo»: the last 50 operations).
-const RECORDED: usize = 50;
 
 /// Whether deleting some entries needs the extra confirmation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -66,14 +64,6 @@ pub struct DeleteFailure {
     pub error: JerryError,
 }
 
-/// An item Del or a transfer's Replace sent to the Recycle Bin: where it was and where it is now.
-/// Undo (#56) puts it back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Recycled {
-    pub original: PathBuf,
-    pub in_bin: PathBuf,
-}
-
 /// The delete commands' state. Clones share it.
 #[derive(Clone, Default)]
 pub struct Deleting(Arc<Inner>);
@@ -85,26 +75,12 @@ struct Inner {
     shell: OnceLock<ShellPool>,
     /// The measure running for each listing, by its cancel flag.
     measures: Mutex<HashMap<u32, Arc<AtomicBool>>>,
-    /// What each recycle sent to the Recycle Bin, newest last.
-    recycled: Mutex<VecDeque<Vec<Recycled>>>,
-    /// The files transfers' Replace sent to the Recycle Bin, newest last.
-    replaced: Mutex<VecDeque<Recycled>>,
+
     /// Windows' system folders (`jerry_win::folders::system_folders`), read once.
     system: OnceLock<Vec<PathBuf>>,
 }
 
 impl Deleting {
-    /// What the last recycles sent to the Recycle Bin, oldest first, one list per recycle.
-    pub fn recycled(&self) -> Vec<Vec<Recycled>> {
-        lock(&self.0.recycled).iter().cloned().collect()
-    }
-
-    /// The last files transfers replaced, as they went to the Recycle Bin, oldest first. Undo
-    /// (#56) puts them back.
-    pub fn replaced(&self) -> Vec<Recycled> {
-        lock(&self.0.replaced).iter().cloned().collect()
-    }
-
     fn shell(&self) -> &ShellPool {
         self.0.shell.get_or_init(ShellPool::new)
     }
@@ -124,36 +100,11 @@ impl Deleting {
         name_holders(errors, |path| self.holder(path));
     }
 
-    /// Sends `path`, a file a transfer's Replace replaces (#51), to the Recycle Bin on this
-    /// pool, and waits for it: call it on a transfer's thread. `NoRecycleBin` where none takes
-    /// it, and it stays then.
-    pub fn recycle_replaced(&self, path: &Path) -> Result<(), JerryError> {
-        let paths = vec![path.to_owned()];
-        let outcomes = self
-            .shell()
-            .run("replace", RECYCLE_TIMEOUT, move || recycle(&paths))?;
-        match outcomes.into_iter().next() {
-            Some(Outcome::Recycled { in_bin }) => {
-                tracing::info!(
-                    found = in_bin.is_some(),
-                    "a replaced file went to the Recycle Bin"
-                );
-                if let Some(in_bin) = in_bin {
-                    let mut replaced = lock(&self.0.replaced);
-                    if replaced.len() == RECORDED {
-                        replaced.pop_front();
-                    }
-                    replaced.push_back(Recycled {
-                        original: path.to_owned(),
-                        in_bin,
-                    });
-                }
-                Ok(())
-            }
-            Some(Outcome::NoRecycleBin) => Err(JerryError::new(ErrorCode::NoRecycleBin).at(path)),
-            Some(Outcome::Failed(error)) => Err(error),
-            None => Err(JerryError::internal().at(path)),
-        }
+    /// Sends `paths` to the Recycle Bin on this pool and waits for it, for a transfer's Replace
+    /// (#51) and for Undo (#56): call it on a background thread. One outcome per path.
+    pub fn recycle(&self, paths: Vec<PathBuf>) -> Result<Vec<Outcome>, JerryError> {
+        self.shell()
+            .run("recycle", RECYCLE_TIMEOUT, move || recycle(&paths))
     }
 
     /// Windows' system folders, which neither a delete nor a move takes unconfirmed.
@@ -187,17 +138,6 @@ impl Deleting {
         if let Some(cancel) = lock(&self.0.measures).remove(&listing) {
             cancel.store(true, Ordering::Relaxed);
         }
-    }
-
-    fn record(&self, recycled: Vec<Recycled>) {
-        if recycled.is_empty() {
-            return;
-        }
-        let mut log = lock(&self.0.recycled);
-        if log.len() == RECORDED {
-            log.pop_front();
-        }
-        log.push_back(recycled);
     }
 }
 
@@ -324,10 +264,11 @@ pub async fn delete_recycle(
     let (deleting, listings) = state(&app);
     let guarding = deleting.clone();
     let results = listings.clone();
-    let (found, mut failed) = jobs::background("delete guard", move || {
+    let (found, prints, mut failed) = jobs::background("delete guard", move || {
         let (found, mut failed) = resolve(&listings, listing, &entries);
         let found = guard_system(&guarding, found, system, &mut failed);
-        Ok((found, failed))
+        let prints: Vec<Option<Print>> = found.iter().map(|(_, path)| Print::of(path)).collect();
+        Ok((found, prints, failed))
     })
     .await?;
     if found.is_empty() {
@@ -354,14 +295,12 @@ pub async fn delete_recycle(
     let mut outcome = DeleteOutcome::default();
     let mut recycled = Vec::new();
     let mut gone = Vec::new();
-    for ((entry, original), result) in found.into_iter().zip(outcomes) {
+    for (((entry, original), print), result) in found.into_iter().zip(prints).zip(outcomes) {
         match result {
             Outcome::Recycled { in_bin } => {
                 outcome.deleted += 1;
                 gone.push(original.clone());
-                if let Some(in_bin) = in_bin {
-                    recycled.push(Recycled { original, in_bin });
-                }
+                recycled.push((original, print, in_bin));
             }
             Outcome::NoRecycleBin => outcome.no_recycle_bin.push(entry),
             Outcome::Failed(error) => failed.push(DeleteFailure { entry, error }),
@@ -373,9 +312,20 @@ pub async fn delete_recycle(
         failed = failed.len(),
         "recycled"
     );
-    deleting.record(recycled);
     // Search results don't watch their folders: they follow Jerry's own deletes.
     results.results_removed(&gone);
+    let history = app.state::<History>().inner().clone();
+    jobs::background("record delete", move || {
+        let mut steps = Steps::new();
+        for (original, print, in_bin) in recycled {
+            steps.recycled(&original, print, in_bin, false);
+        }
+        if let Some(first) = gone.first() {
+            history.record(Kind::Delete, first, None, steps);
+        }
+        Ok(())
+    })
+    .await?;
     outcome.failed = named(&deleting, failed).await;
     Ok(outcome)
 }
@@ -578,24 +528,5 @@ mod tests {
         deleting.cancel_measure(7);
         assert!(second.load(Ordering::Relaxed));
         assert!(!other.load(Ordering::Relaxed));
-    }
-
-    #[test]
-    fn the_recycle_record_keeps_the_last_fifty() {
-        let deleting = Deleting::default();
-        deleting.record(Vec::new());
-        assert!(
-            deleting.recycled().is_empty(),
-            "nothing recycled, nothing kept"
-        );
-        for n in 0..=RECORDED {
-            deleting.record(vec![Recycled {
-                original: PathBuf::from(format!(r"\\?\C:\{n}.txt")),
-                in_bin: PathBuf::from(format!(r"C:\$Recycle.Bin\S-1\$R{n}.txt")),
-            }]);
-        }
-        let log = deleting.recycled();
-        assert_eq!(log.len(), RECORDED);
-        assert_eq!(log[0][0].original, PathBuf::from(r"\\?\C:\1.txt"));
     }
 }

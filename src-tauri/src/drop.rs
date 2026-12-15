@@ -11,7 +11,8 @@
 //!   a frame behind the cursor; the keys aren't, so Ctrl, Shift and Alt switch at once.
 //! - `dnd:drop` asks the page once more, at the exact point of the drop, and `drop_finish` does
 //!   it: a copy or a move through the transfer queue, with its conflicts (#51), or shortcuts. After
-//!   a drag with the right button the page shows Copy here, Move here and Cancel first.
+//!   a drag with the right button the page shows Copy here, Move here and Cancel first. Undo takes
+//!   each of them back (`history.rs`).
 //!
 //! The rules (which action, what is refused) are `jerry_core::drop`'s. Paths stay here: the page
 //! names a place by what the core told it, an id, a token or a sidebar item, and the one text
@@ -26,6 +27,7 @@ use std::time::{Duration, Instant};
 
 use jerry_core::drop::{Actions, DropAction, Fit, Modifiers, Sources, drop_action};
 use jerry_core::error::display_path;
+use jerry_core::history::{History, Kind as Operation, Steps};
 use jerry_core::shortcut::save_shortcut;
 use jerry_core::transfer::{Job, Kind};
 use jerry_core::{ErrorCode, JerryError};
@@ -628,7 +630,8 @@ pub async fn drop_finish(
             }
             None => {
                 let shell = drops.0.shell.get_or_init(ShellPool::new);
-                make_shortcuts(shell, sources.paths(), &target.folder)
+                let history = app.state::<History>();
+                make_shortcuts(shell, &history, sources.paths(), &target.folder)
             }
         }
     })
@@ -652,9 +655,15 @@ fn job(sources: &Sources, action: DropAction, folder: &Path) -> Option<Job> {
 }
 
 /// Makes a shortcut in `folder` to each of `paths`. One that fails doesn't stop the others; the
-/// first failure comes back.
-fn make_shortcuts(shell: &ShellPool, paths: &[PathBuf], folder: &Path) -> Result<(), JerryError> {
+/// first failure comes back. Those that were made are one operation to Undo.
+fn make_shortcuts(
+    shell: &ShellPool,
+    history: &History,
+    paths: &[PathBuf],
+    folder: &Path,
+) -> Result<(), JerryError> {
     let mut failed = None;
+    let mut steps = Steps::new();
     for path in paths {
         let target = path.clone();
         let made = shell
@@ -662,10 +671,16 @@ fn make_shortcuts(shell: &ShellPool, paths: &[PathBuf], folder: &Path) -> Result
             .and_then(|content| {
                 save_shortcut(folder, path.file_name().unwrap_or_default(), &content)
             });
-        if let Err(error) = made {
-            tracing::warn!(code = ?error.code, "couldn't make a shortcut");
-            failed.get_or_insert(error);
+        match made {
+            Ok(shortcut) => steps.added(&shortcut, false),
+            Err(error) => {
+                tracing::warn!(code = ?error.code, "couldn't make a shortcut");
+                failed.get_or_insert(error);
+            }
         }
+    }
+    if let Some(first) = paths.first() {
+        history.record(Operation::NewShortcut, first, Some(folder), steps);
     }
     failed.map_or(Ok(()), Err)
 }
@@ -721,10 +736,12 @@ fn named(folders: impl IntoIterator<Item = PathBuf>, text: &str) -> Option<PathB
 
 #[cfg(test)]
 mod tests {
+    use jerry_core::history::{Direction, UndoResult};
     use jerry_core::path::long_path;
     use jerry_core::sort::Sort;
 
     use super::*;
+    use crate::history::test_history;
 
     const NONE: Modifiers = Modifiers {
         ctrl: false,
@@ -1084,14 +1101,29 @@ mod tests {
 
         let shell = ShellPool::new();
         let gone = root.join("gone.txt");
-        let made = make_shortcuts(&shell, &[gone, here], &target);
+        let history = test_history();
+        let made = make_shortcuts(&shell, &history, &[gone.clone(), here.clone()], &target);
         assert_eq!(
             made.err().map(|error| error.code),
             Some(ErrorCode::NotFound)
         );
-        assert!(
-            target.join("ნახაზი.dwg - Shortcut.lnk").is_file(),
-            "one that fails doesn't stop the others"
-        );
+        let shortcut = target.join("ნახაზი.dwg - Shortcut.lnk");
+        assert!(shortcut.is_file(), "one that fails doesn't stop the others");
+
+        // Redo last: it takes the shortcut back out of the Recycle Bin.
+        for (direction, there) in [(Direction::Undo, false), (Direction::Redo, true)] {
+            let done = history.undo(direction, None, false, |_, _| {});
+            assert!(
+                matches!(&done, UndoResult::Done { undone }
+                    if undone.kind == Operation::NewShortcut
+                        && (undone.files, undone.skipped) == (1, 0)),
+                "{done:?}"
+            );
+            assert_eq!(shortcut.is_file(), there);
+            assert!(here.is_file(), "what it leads to stays");
+        }
+        // Nothing made, nothing to undo.
+        make_shortcuts(&shell, &history, &[gone], &target).expect_err("it is gone");
+        assert_eq!(history.entries().len(), 1);
     }
 }

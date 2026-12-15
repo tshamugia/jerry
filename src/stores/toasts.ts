@@ -21,7 +21,7 @@ export interface Toast {
   detailHint?: string;
   /** "info" unless said. */
   tone?: ToastTone;
-  /** Undo (#56) and the like. None: the title stands alone. */
+  /** Undo and the like. None: the title stands alone. */
   action?: ToastAction;
 }
 

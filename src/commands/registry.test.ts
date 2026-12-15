@@ -217,6 +217,14 @@ describe("the shortcut table", () => {
         ],
       },
       {
+        group: "history",
+        title: "History",
+        rows: [
+          { id: "undo", title: "Undo", keys: ["Ctrl+Z"] },
+          { id: "redo", title: "Redo", keys: ["Ctrl+Y"] },
+        ],
+      },
+      {
         group: "other",
         title: "Other",
         rows: [
@@ -248,6 +256,7 @@ describe("the shortcut table", () => {
       "rename",
       "clipboard",
       "search",
+      "history",
       "other",
     ]);
     expect(table[2]?.rows.map((row) => row.id)).toEqual([
@@ -376,6 +385,14 @@ describe("the shortcut table", () => {
           { id: "filter", title: "Filter", keys: ["Ctrl+F"] },
           { id: "search", title: "Search", keys: ["Ctrl+Shift+F"] },
           { id: "openFileLocation", title: "Open file location", keys: ["Ctrl+Shift+E"] },
+        ],
+      },
+      {
+        group: "history",
+        title: "History",
+        rows: [
+          { id: "undo", title: "Undo", keys: ["Ctrl+Z"] },
+          { id: "redo", title: "Redo", keys: ["Ctrl+Y"] },
         ],
       },
       // Keyboard shortcuts is left out: its only shortcut was removed.

@@ -33,7 +33,7 @@ const CHILD: &str = "JERRY_CRASH_CHILD";
 struct NoShell;
 
 impl Bin for NoShell {
-    fn recycle(&self, path: &Path) -> Result<(), JerryError> {
+    fn recycle(&self, path: &Path) -> Result<Option<PathBuf>, JerryError> {
         Err(JerryError::new(ErrorCode::NoRecycleBin).at(path))
     }
 }

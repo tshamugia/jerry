@@ -44,6 +44,7 @@ function job(id: number, state: TransferState, overrides: Partial<TransferJob> =
     source: String.raw`C:\Projects\BMW\Drawings`,
     sources: 214,
     destination: String.raw`\\INSTA-NAS01\Projects\BMW\_Archive`,
+    undoing: false,
     progress: progress(id),
     ...overrides,
   };
@@ -286,6 +287,7 @@ test("a job that ended with failed items leaves a summary with the list and Retr
     folders: 2,
     bytes: 97 * MB,
     skipped: 0,
+    history: null,
     failed: [
       {
         source: String.raw`C:\Projects\BMW\Drawings\ნახაზი.dwg`,
@@ -339,6 +341,7 @@ test("a failed item Windows refused shows in Explorer; a locked or gone one does
     folders: 0,
     bytes: MB,
     skipped: 0,
+    history: null,
     failed: [
       failure("ნახაზი.dwg", {
         code: "InUse",
@@ -389,6 +392,7 @@ test("a summary can be dismissed, and closed it shows in the status bar", async 
       folders: 0,
       bytes: 0,
       skipped: 0,
+      history: null,
       failed: [],
     }),
   );
