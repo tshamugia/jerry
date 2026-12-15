@@ -10,6 +10,7 @@ pub mod drag;
 pub mod drives;
 pub mod drop;
 pub mod favorites;
+pub mod history;
 pub mod icons;
 pub mod instance;
 pub mod ipc;
@@ -146,6 +147,10 @@ macro_rules! commands {
             transfers::transfer_show_failure,
             transfers::transfer_list,
             transfers::conflict_resolve,
+            history::undo,
+            history::redo,
+            history::history_leave,
+            history::history_state,
             drives::drives_list,
             drives::folder_space,
             drives::eject_check,
@@ -216,7 +221,9 @@ fn specta_builder() -> Builder<tauri::Wry> {
             updates::UpdateChanged,
             transfers::TransfersChanged,
             transfers::TransfersProgressed,
-            transfers::TransferFinished
+            transfers::TransferFinished,
+            history::HistoryChanged,
+            history::HistoryUndone
         ])
         // One TypeScript type per Rust type. With serde phases a `Channel<T>` argument got T's
         // deserialize shape (`T_Deserialize`), though Rust only ever serializes T.
@@ -302,7 +309,7 @@ pub fn run() -> tauri::Result<()> {
         .manage(delete::Deleting::default())
         .manage(search::Searches::default())
         .manage(properties::Sizing::default())
-        .manage(properties::AttributeChanges::default())
+
         .manage(updates::Updates::default())
         .manage(jerry_win::thumbnails::Thumbnails::new())
         .manage(jerry_win::properties::Properties::new())
@@ -350,6 +357,8 @@ pub fn run() -> tauri::Result<()> {
             // Before the queue, which tells them about the jobs from its start (#62).
             app.manage(taskbar::Taskbar::start(app.handle()));
             app.manage(toast::Toasts::new(app.handle()));
+            // Before the queue too: jobs that end are written down in it (#56).
+            app.manage(history::start(app.handle()));
             app.manage(transfers::Transfers::start(app.handle(), &db));
             app.manage(drop::Drops::start(app.handle()));
             recent.attach(app.handle());

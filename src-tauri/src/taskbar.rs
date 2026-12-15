@@ -235,6 +235,7 @@ mod tests {
             source: r"C:\Projects\ნახაზი.dwg".into(),
             sources: 1,
             destination: r"D:\Archive".into(),
+            undoing: false,
             progress: TransferProgress {
                 id,
                 phase: Phase::Working,

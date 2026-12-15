@@ -3,8 +3,9 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 import type { TransferEnded, TransferJob, TransferState } from "../../ipc";
-import { useToasts } from "../../stores/toasts";
+import { runToastAction, useToasts } from "../../stores/toasts";
 import { resetTransfers, useTransfers } from "../../stores/transfers";
+import { syncHistory } from "../history/history";
 import { finishedToast, route, syncTransferToasts } from "./toast";
 
 const destination = String.raw`C:\Users\TS\OneDrive\PROJECTS\BMW\04_Issued`;
@@ -17,6 +18,7 @@ function job(overrides: Partial<TransferJob> = {}): TransferJob {
     source: String.raw`C:\Projects\BMW\Drawings`,
     sources: 12,
     destination,
+    undoing: false,
     progress: {
       id: 1,
       phase: "working",
@@ -40,6 +42,7 @@ function ended(overrides: Partial<TransferEnded> = {}): TransferEnded {
     folders: 0,
     bytes: 1024,
     skipped: 0,
+    history: null,
     failed: [],
     ...overrides,
   };
@@ -82,8 +85,13 @@ describe("finishedToast", () => {
     expect(finishedToast(ended(), undefined)).toBeUndefined();
   });
 
-  test("it has no Undo until #56 gives it one", () => {
+  test("it offers to undo what the job did, if it did anything", () => {
     expect(finishedToast(ended(), job())?.action).toBeUndefined();
+    expect(finishedToast(ended({ history: 3 }), job())?.action?.label).toBe("Undo");
+  });
+
+  test("a job that puts items back for an Undo has that Undo's toast", () => {
+    expect(finishedToast(ended(), job({ undoing: true }))).toBeUndefined();
   });
 });
 
@@ -98,6 +106,48 @@ test("route keeps a destination's last folders", () => {
 afterEach(() => {
   resetTransfers();
   useToasts.setState({ toasts: [] });
+});
+
+test("the toast's Undo takes back that copy, and goes once it is undone another way", async () => {
+  const undone = { redo: false, kind: "copy", files: 12, folders: 0, skipped: 0 };
+  const asked: unknown[] = [];
+  mockIPC(
+    (cmd, args) => {
+      if (cmd === "history_state") {
+        return { generation: 1, undo: null, redo: null };
+      }
+      asked.push(args);
+      return { kind: "done", undone: { ...undone, id: 3, skips: [], noRecycleBin: 0 } };
+    },
+    { shouldMockEvents: true },
+  );
+  const stops = [syncTransferToasts(), syncHistory()];
+  const titles = () => useToasts.getState().toasts.map(({ title }) => title);
+  try {
+    useTransfers.setState({
+      list: { generation: 1, jobs: [job({ id: 1 }), job({ id: 2 })] },
+    });
+    await waitFor(async () => {
+      useToasts.setState({ toasts: [] });
+      await act(() => emit("transfer:ended", ended({ id: 1, history: 3 })));
+      await act(() => emit("transfer:ended", ended({ id: 2, history: 4 })));
+      expect(titles()).toEqual(["Copied 12 files", "Copied 12 files"]);
+    });
+    const [first] = useToasts.getState().toasts;
+    act(() => runToastAction(first?.id ?? 0));
+    await waitFor(() => expect(titles()).toEqual(["Copied 12 files", "Undone: copy of 12 files"]));
+    expect(asked).toEqual([{ id: 3, forGood: false }]);
+
+    const back = { ...undone, id: 4, skips: [], noRecycleBin: 0 };
+    await act(() => emit("history:undone", back));
+    await waitFor(() =>
+      expect(titles()).toEqual(["Undone: copy of 12 files", "Undone: copy of 12 files"]),
+    );
+  } finally {
+    for (const stop of stops) {
+      stop();
+    }
+  }
 });
 
 test("a job this window hears end well shows its toast", async () => {

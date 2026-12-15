@@ -8,6 +8,7 @@ import {
 import { canDelete, startDelete } from "../features/delete/flow";
 import { showView } from "../features/file-list/view";
 import { focusFilter } from "../features/filter/focus";
+import { canRedo, canUndo, step } from "../features/history/history";
 import { canEditAddress, editAddress } from "../features/navigation/address";
 import {
   canGoBack,
@@ -571,8 +572,24 @@ export const COMMANDS: readonly Command[] = [
   { id: "quickLook", group: "preview", keys: ["Space"], context: "list" },
 
   // History.
-  { id: "undo", group: "history", keys: ["Ctrl+Z"], context: "list", repeat: true },
-  { id: "redo", group: "history", keys: ["Ctrl+Y"], context: "list", repeat: true },
+  {
+    id: "undo",
+    group: "history",
+    keys: ["Ctrl+Z"],
+    context: "list",
+    repeat: true,
+    enabled: canUndo,
+    run: () => void step("undo"),
+  },
+  {
+    id: "redo",
+    group: "history",
+    keys: ["Ctrl+Y"],
+    context: "list",
+    repeat: true,
+    enabled: canRedo,
+    run: () => void step("redo"),
+  },
 
   // Other.
   // The folder the active pane shows; a folder in the list from its context menu.

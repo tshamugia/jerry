@@ -30,6 +30,7 @@ function job(id: number, overrides: Partial<TransferJob> = {}): TransferJob {
     source: String.raw`C:\Users\თენგო\პროექტი`,
     sources: 3,
     destination: String.raw`D:\არქივი`,
+    undoing: false,
     progress: progress(id),
     ...overrides,
   };

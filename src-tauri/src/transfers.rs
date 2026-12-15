@@ -10,7 +10,7 @@
 //! F6, Copy to and Move to (#54) go through `transfer_enqueue`, Duplicate through
 //! `transfer_duplicate`, and Paste (`clipboard_paste`) with the clipboard's files through
 //! [`Transfers::enqueue`]. Search results don't watch their folders: what a move took away leaves
-//! them as the job ends.
+//! them as the job ends. What a job did goes into the history as it ends (`history.rs`).
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jerry_core::delete::takes_system_folder;
+use jerry_core::history::History;
 use jerry_core::storage::Storage;
 use jerry_core::transfer::conflict::copy_name;
 use jerry_core::transfer::journal::{StorageJournal, Store};
@@ -33,6 +34,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
 use crate::delete::Deleting;
+use crate::history::place;
 use crate::jobs;
 use crate::listing::Listings;
 use crate::storage::{Db, SettingsChanged, now_ms};
@@ -107,6 +109,12 @@ impl Transfers {
         self.0.enqueue(job)
     }
 
+    /// [`enqueue`](Self::enqueue) for a job that moves items back for Undo or Redo `undoing`
+    /// (`history.rs`).
+    pub fn enqueue_undoing(&self, job: Job, undoing: u32) -> u32 {
+        self.0.enqueue_undoing(job, undoing)
+    }
+
     /// How many unfinished jobs read from or write to drive `letter` (upper case).
     pub fn on_drive(&self, letter: u8) -> u32 {
         self.0
@@ -131,8 +139,12 @@ impl Transfers {
 struct WinShell(Deleting);
 
 impl Bin for WinShell {
-    fn recycle(&self, path: &Path) -> Result<(), JerryError> {
-        self.0.recycle_replaced(path)
+    fn recycle(&self, path: &Path) -> Result<Option<PathBuf>, JerryError> {
+        let outcome = self.0.recycle(vec![path.to_owned()])?.pop();
+        place(
+            outcome.ok_or_else(|| JerryError::internal().at(path))?,
+            path,
+        )
     }
 }
 
@@ -164,7 +176,17 @@ fn announce(app: &AppHandle, notice: Notice) {
     let sent = match notice {
         Notice::Jobs(list) => TransfersChanged(list).emit(app),
         Notice::Progress(running) => TransfersProgressed(running).emit(app),
-        Notice::Ended { ended, job } => {
+        Notice::Ended {
+            mut ended,
+            job,
+            steps,
+            undoing,
+        } => {
+            let history = app.state::<History>();
+            match undoing {
+                Some(undoing) => history.transfer_ended(undoing, steps),
+                None => ended.history = history.record_transfer(ended.id, &job, steps),
+            }
             if job.kind == Kind::Move {
                 forget_moved(app, &job.sources);
             }
@@ -428,8 +450,10 @@ fn refuse_system_folders(sources: &[PathBuf], system: &[PathBuf]) -> Result<(), 
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
+    use jerry_core::history::Step;
     use jerry_core::sort::Sort;
 
     use super::*;
@@ -601,8 +625,14 @@ mod tests {
         std::fs::write(to.join(name), b"old drawing").expect("write");
 
         let deleting = Deleting::default();
-        let shell = Arc::new(WinShell(deleting.clone()));
-        let queue = Queue::start(true, Arc::new(()), shell, |_| {});
+        let shell = Arc::new(WinShell(deleting));
+        let ended = Arc::new(Mutex::new(None));
+        let ending = ended.clone();
+        let queue = Queue::start(true, Arc::new(()), shell, move |notice| {
+            if let Notice::Ended { steps, .. } = notice {
+                *ending.lock().expect("no panic") = Some(steps);
+            }
+        });
         let id = queue.enqueue(Job {
             kind: Kind::Copy,
             sources: vec![from.join(name)],
@@ -650,10 +680,19 @@ mod tests {
         until("done", &|state| *state == TransferState::Done);
         assert_eq!(std::fs::read(to.join(name)).expect("read"), b"new drawing");
 
-        let replaced = deleting.replaced();
-        assert_eq!(replaced.len(), 1);
-        assert_eq!(replaced[0].original, to.join(name));
-        let in_bin = &replaced[0].in_bin;
+        let steps = ended.lock().expect("no panic").take().expect("it ended");
+        let [
+            Step::Recycled {
+                original,
+                in_bin: Some(in_bin),
+                ..
+            },
+            Step::Added { .. },
+        ] = steps.as_slice()
+        else {
+            panic!("{steps:?}");
+        };
+        assert_eq!(original.path(), to.join(name));
         assert!(
             in_bin.to_string_lossy().contains("$Recycle.Bin"),
             "{in_bin:?}"

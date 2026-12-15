@@ -29,6 +29,7 @@ function job(id: number, state: TransferState, overrides: Partial<TransferJob> =
     source: String.raw`C:\Projects\BMW\ნახაზები`,
     sources: 214,
     destination: String.raw`D:\Archive\_BMW`,
+    undoing: false,
     progress: {
       id,
       phase: "working",
@@ -52,6 +53,7 @@ function ended(id: number, overrides: Partial<TransferEnded> = {}): TransferEnde
     folders: 3,
     bytes: 90 * MB,
     skipped: 0,
+    history: null,
     failed: [],
     ...overrides,
   };

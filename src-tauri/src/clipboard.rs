@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 
 use jerry_core::create::create_file_with;
 use jerry_core::delete::takes_system_folder;
+use jerry_core::history::History;
 use jerry_core::path::{long_path, plain_path};
 use jerry_core::transfer::{Job, Kind};
 use jerry_core::{ErrorCode, JerryError};
@@ -27,6 +28,7 @@ use specta::Type;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use crate::history::record_new_file;
 use crate::jobs;
 use crate::listing::Listings;
 use crate::transfers::Transfers;
@@ -156,20 +158,27 @@ pub async fn paste_as_file(
         tracing::debug!("no text or image on the clipboard to paste");
         return Ok(None);
     };
+    let history = app.state::<History>().inner().clone();
     jobs::background("paste as file", move || {
-        save(content, &destination, &names).map(Some)
+        save(content, &destination, &names, &history).map(Some)
     })
     .await
 }
 
 /// Saves `content` in `folder` under the name `names` has for it; the name it got.
-fn save(content: Content, folder: &Path, names: &PasteNames) -> Result<String, JerryError> {
+fn save(
+    content: Content,
+    folder: &Path,
+    names: &PasteNames,
+    history: &History,
+) -> Result<String, JerryError> {
     let (name, bytes) = match content {
         Content::Text(text) => (&names.text, text.into_bytes()),
         Content::Image(image) => (&names.image, image.into_png()?),
     };
     let created = create_file_with(folder, name, &bytes)?;
     tracing::info!(bytes = bytes.len(), "clipboard saved as a file");
+    record_new_file(history, &folder.join(&created));
     Ok(created)
 }
 
@@ -329,32 +338,66 @@ fn refuse_system_folders(sources: &[PathBuf]) -> Result<(), JerryError> {
 
 #[cfg(test)]
 mod tests {
+    use jerry_core::history::{Direction, UndoResult};
+
     use super::*;
+    use crate::history::test_history;
 
     #[test]
     fn paste_as_saves_text_and_images_under_the_suggested_names() {
         let dir = tempfile::tempdir().expect("temp folder");
+        let history = test_history();
         let names = PasteNames {
             text: "ჩასმული ტექსტი.txt".to_owned(),
             image: "სურათი.png".to_owned(),
         };
         let text = || Content::Text("ხარჯთაღრიცხვა\r\n№ 1".to_owned());
         assert_eq!(
-            save(text(), dir.path(), &names).as_deref(),
+            save(text(), dir.path(), &names, &history).as_deref(),
             Ok("ჩასმული ტექსტი.txt")
         );
         assert_eq!(
-            save(text(), dir.path(), &names).as_deref(),
+            save(text(), dir.path(), &names, &history).as_deref(),
             Ok("ჩასმული ტექსტი (2).txt")
         );
         let written = std::fs::read(dir.path().join("ჩასმული ტექსტი (2).txt")).expect("read");
         assert_eq!(written, "ხარჯთაღრიცხვა\r\n№ 1".as_bytes());
 
         let png = Content::Image(paste_as::Image::Png(b"png".to_vec()));
-        assert_eq!(save(png, dir.path(), &names).as_deref(), Ok("სურათი.png"));
+        assert_eq!(
+            save(png, dir.path(), &names, &history).as_deref(),
+            Ok("სურათი.png")
+        );
         assert_eq!(
             std::fs::read(dir.path().join("სურათი.png")).expect("read"),
             b"png"
+        );
+        assert_eq!(history.entries().len(), 3);
+    }
+
+    #[test]
+    fn undo_sends_what_was_pasted_to_the_recycle_bin_and_redo_brings_it_back() {
+        let dir = tempfile::tempdir().expect("temp folder");
+        let history = test_history();
+        let names = PasteNames {
+            text: "ჩასმული ტექსტი.txt".to_owned(),
+            image: "x.png".to_owned(),
+        };
+        let content = Content::Text("ხარჯთაღრიცხვა".to_owned());
+        save(content, dir.path(), &names, &history).expect("saves");
+        let pasted = dir.path().join("ჩასმული ტექსტი.txt");
+        for (direction, there) in [(Direction::Undo, false), (Direction::Redo, true)] {
+            let done = history.undo(direction, None, false, |_, _| {});
+            assert!(
+                matches!(&done, UndoResult::Done { undone } if undone.skipped == 0),
+                "{done:?}"
+            );
+            assert_eq!(pasted.exists(), there);
+        }
+        // Back out of the Recycle Bin, whole.
+        assert_eq!(
+            std::fs::read(&pasted).expect("read"),
+            "ხარჯთაღრიცხვა".as_bytes()
         );
     }
 

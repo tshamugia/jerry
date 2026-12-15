@@ -45,6 +45,7 @@ function transfer(id: number, state: TransferState): TransferJob {
     source: String.raw`C:\Projects`,
     sources: 3,
     destination: String.raw`D:\Archive`,
+    undoing: false,
     progress: {
       id,
       phase: "working",

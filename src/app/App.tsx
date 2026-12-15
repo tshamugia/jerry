@@ -6,6 +6,7 @@ import { DeleteDialog } from "../features/delete/DeleteDialog";
 import { DevPanel } from "../features/dev/DevPanel";
 import { DropMenu } from "../features/drop/DropMenu";
 import { PaneList } from "../features/file-list/PaneList";
+import { HistoryDialog } from "../features/history/HistoryDialog";
 import { OpenManyDialog } from "../features/navigation/OpenManyDialog";
 import { ShellDialog } from "../features/navigation/ShellDialog";
 import { PropertiesDialog } from "../features/properties/PropertiesDialog";
@@ -66,6 +67,7 @@ export function App() {
       <RenameDialogs />
       <NewFileDialog />
       <DropMenu />
+      <HistoryDialog />
       <Toasts>
         <UnfinishedNotice />
         <UpdateNotice />

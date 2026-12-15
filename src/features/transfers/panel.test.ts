@@ -42,6 +42,7 @@ function job(id: number, state: TransferState, overrides: Partial<TransferJob> =
     source: String.raw`C:\Projects\BMW\Drawings`,
     sources: 214,
     destination: String.raw`\\INSTA-NAS01\Projects\BMW\_Archive`,
+    undoing: false,
     progress: progress({ id }),
     ...overrides,
   };
@@ -60,6 +61,7 @@ function ended(id: number, overrides: Partial<TransferEnded> = {}): TransferEnde
     folders: 2,
     bytes: 90 * MB,
     skipped: 0,
+    history: null,
     failed: [
       {
         source: String.raw`C:\Projects\BMW\Drawings\ნახაზი.dwg`,

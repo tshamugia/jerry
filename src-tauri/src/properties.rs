@@ -7,15 +7,16 @@
 //! - `calculate_size`: what folders hold, on the search's walker. Streams every entry's count so
 //!   far and stops with `calculate_size_cancel`; the UI shows it in the Size column and the dialog.
 //! - `attributes_set`: Read-only and Hidden on exactly the chosen entries. The listing's watcher
-//!   shows the change. What changed is kept in memory for Undo (#56).
+//!   shows the change. Undo sets them back (`history.rs`).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use jerry_core::attributes::{AttributeChange, AttributesChanged, details, set_attributes};
+use jerry_core::attributes::{AttributeChange, details, set_attributes};
 use jerry_core::error::display_path;
+use jerry_core::history::{History, Kind, Steps};
 use jerry_core::listing::filetime_to_unix_ms;
 use jerry_core::size::{Size, calculate_size as calculate};
 use jerry_core::{ErrorCode, JerryError};
@@ -104,33 +105,6 @@ impl Sizing {
         if let Some(cancel) = lock(&self.0).remove(&(listing, job)) {
             cancel.store(true, Ordering::Relaxed);
         }
-    }
-}
-
-/// Attribute changes the record keeps, newest last (PRD «Undo»: the last 50 operations).
-const RECORDED: usize = 50;
-
-/// What each `attributes_set` changed, newest last, one list per call. Undo (#56) sets `before`
-/// back only on items that still have `after` and the recorded file ID, size and modified time
-/// (data safety rule 4). Clones share it.
-#[derive(Clone, Default)]
-pub struct AttributeChanges(Arc<Mutex<VecDeque<Vec<AttributesChanged>>>>);
-
-impl AttributeChanges {
-    /// The last changes, oldest first, one list per `attributes_set`.
-    pub fn recorded(&self) -> Vec<Vec<AttributesChanged>> {
-        lock(&self.0).iter().cloned().collect()
-    }
-
-    fn record(&self, changed: Vec<AttributesChanged>) {
-        if changed.is_empty() {
-            return;
-        }
-        let mut recorded = lock(&self.0);
-        if recorded.len() == RECORDED {
-            recorded.pop_front();
-        }
-        recorded.push_back(changed);
     }
 }
 
@@ -266,11 +240,12 @@ pub async fn attributes_set(
     change: AttributeChange,
 ) -> Result<AttributesOutcome, JerryError> {
     let listings = app.state::<Listings>().inner().clone();
-    let record = app.state::<AttributeChanges>().inner().clone();
+    let history = app.state::<History>().inner().clone();
     jobs::background("attributes set", move || {
         let found = resolve(&listings, listing, &entries);
         let mut outcome = AttributesOutcome::default();
-        let mut changes = Vec::new();
+        let mut steps = Steps::new();
+        let mut first = None;
         for &entry in entries
             .iter()
             .filter(|entry| !found.iter().any(|(id, _)| id == *entry))
@@ -287,13 +262,16 @@ pub async fn attributes_set(
                         entry,
                         attributes: changed.after,
                     });
-                    changes.push(changed);
+                    steps.attributes(&changed);
+                    first.get_or_insert(path);
                 }
                 Ok(None) => {}
                 Err(error) => outcome.failed.push(AttributesFailure { entry, error }),
             }
         }
-        record.record(changes);
+        if let Some(first) = first {
+            history.record(Kind::Attributes, &first, None, steps);
+        }
         tracing::info!(
             changed = outcome.changed.len(),
             failed = outcome.failed.len(),
@@ -302,40 +280,4 @@ pub async fn attributes_set(
         Ok(outcome)
     })
     .await
-}
-
-#[cfg(test)]
-mod tests {
-    use jerry_core::file_id::FileId;
-
-    use super::*;
-
-    fn change(n: u32) -> Vec<AttributesChanged> {
-        vec![AttributesChanged {
-            path: PathBuf::from(format!(r"\?\C:\Work\ნახაზი {n}.dwg")),
-            file_id: Some(FileId {
-                volume: 0x1234_5678,
-                id: u128::from(n),
-            }),
-            size: 1_024,
-            modified: 133_000_000_000_000_000,
-            before: 0x20,
-            after: 0x22,
-        }]
-    }
-
-    #[test]
-    fn the_record_keeps_the_last_changes_and_skips_calls_that_changed_nothing() {
-        let record = AttributeChanges::default();
-        record.record(Vec::new());
-        assert!(record.recorded().is_empty());
-
-        for n in 0..RECORDED as u32 + 2 {
-            record.record(change(n));
-        }
-        let recorded = record.recorded();
-        assert_eq!(recorded.len(), RECORDED);
-        assert_eq!(recorded.first(), Some(&change(2)));
-        assert_eq!(recorded.last(), Some(&change(RECORDED as u32 + 1)));
-    }
 }

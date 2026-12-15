@@ -6,6 +6,7 @@ import { copyingStrings } from "./copying";
 import { deleteStrings } from "./delete";
 import { dropStrings } from "./drop";
 import { errorStrings } from "./errors";
+import { historyStrings } from "./history";
 import { previewStrings } from "./preview";
 import { propertiesStrings } from "./properties";
 import { renameStrings } from "./rename";
@@ -287,6 +288,8 @@ export const strings = {
   updates: updateStrings,
   /** Copying and moving: the transfer queue and what a Jerry before left (v0.2). */
   transfers: transferStrings,
+  /** Undo and Redo (`history.ts`). */
+  history: historyStrings,
   /** What to do about an error: the next steps' buttons. */
   errors: errorStrings,
   /** Deep search (Ctrl+Shift+F) and its results tabs. */

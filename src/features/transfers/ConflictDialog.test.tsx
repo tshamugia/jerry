@@ -34,6 +34,7 @@ function job(id: number, asked?: TransferConflict): TransferJob {
     source: String.raw`C:\Users\თენგო\პროექტი`,
     sources: 3,
     destination: String.raw`D:\არქივი`,
+    undoing: false,
     progress: {
       id,
       phase: "working",
